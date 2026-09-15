@@ -194,8 +194,6 @@ def test_hull_face_normal():
     assert face(hull.find_hull(edges)).normalAt().z == pytest.approx(1)
 
 
-# temporary: two plain circles stall the march until the arc rework (3/3)
-@pytest.mark.xfail(strict=True, raises=ValueError, reason="fixed by the arc rework")
 def test_two_circles():
     edges = [
         cq.Edge.makeCircle(0.7, (-3.8, 2.9, 0)),
@@ -205,8 +203,51 @@ def test_two_circles():
     assert area(edges) == pytest.approx(25.943, abs=1e-3)
 
 
+def test_partial_arc():
+    edges = [
+        cq.Edge.makeCircle(10.0, (0, 0, 0), angle1=0, angle2=180),
+        cq.Edge.makeLine(cq.Vector(-30, 20), cq.Vector(30, 20)),
+    ]
+
+    h = cq.Face.makeFromWires(hull.find_hull(edges))
+
+    # the hull of a half disc and a line above it cannot dip below y = 0
+    assert h.BoundingBox().ymin == pytest.approx(0.0)
+
+
 def test_three_point_arc_endpoints():
     e = cq.Sketch().arc((10, 20), 5, 180, 90)._edges[0]
     (a,), _ = hull.convert_and_validate([e])
 
     assert (a.s.x, a.s.y) == pytest.approx((e.startPoint().x, e.startPoint().y))
+
+
+@pytest.mark.parametrize(
+    "edges, expected",
+    [
+        (
+            [
+                cq.Edge.makeLine(cq.Vector(-1, 0), cq.Vector(1, 0)),
+                cq.Edge.makeCircle(1.0, (0, 0, 0), angle1=0, angle2=180),
+            ],
+            pi / 2,
+        ),
+        (
+            [
+                cq.Edge.makeLine(cq.Vector(2, 0), cq.Vector(0, 2)),
+                cq.Edge.makeCircle(0.5, (2, 2, 0), angle1=180, angle2=270),
+            ],
+            1.875,
+        ),
+        (
+            [
+                cq.Edge.makeLine(cq.Vector(2, 0), cq.Vector(0, 2)),
+                cq.Edge.makeCircle(0.5, (2, 2, 0), angle1=0, angle2=90),
+            ],
+            3 + pi / 16,
+        ),
+    ],
+    ids=["half disc", "concave arc", "convex arc"],
+)
+def test_arc_as_entity(edges, expected):
+    assert area(edges) == pytest.approx(expected)
