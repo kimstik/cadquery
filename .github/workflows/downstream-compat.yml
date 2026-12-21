@@ -44,7 +44,15 @@ jobs:
         run: mypy cadquery
       - name: Full suite
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: pytest -v --gui --cov -ra
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            pytest -v --gui --cov -ra -m 'not gui'
+          else
+            pytest -v --gui --cov -ra
+          fi
+      - name: Windows GUI in a separate process
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.setup.outcome == 'success' }}
+        run: pytest -v --gui --cov --cov-append -ra -m gui
       - name: Compare interpPlate with the base on the same runner
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.setup.outcome == 'success' }}
         run: |
