@@ -2,33 +2,41 @@ name: Hull CI
 
 on:
   workflow_dispatch:
+    inputs:
+      scope:
+        description: Jobs to run
+        type: choice
+        options: [full, retry, conda, windows, macos]
+        default: full
 
 permissions:
   contents: read
 
 jobs:
   suite:
+    if: inputs.scope != 'conda'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-2022, macos-latest]
+        os: ${{ fromJSON(inputs.scope == 'retry' && '["windows-2022","macos-latest"]' || inputs.scope == 'windows' && '["windows-2022"]' || inputs.scope == 'macos' && '["macos-latest"]' || '["ubuntu-22.04","windows-2022","macos-latest"]') }}
     env:
       NUMBA_JIT_COVERAGE: '1'
       NUMBA_DISABLE_JIT: '1'
     defaults:
       run:
-        shell: micromamba-shell {0}
+        shell: bash -el {0}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 12
       - uses: mamba-org/setup-micromamba@v2
         id: setup
         with:
           environment-file: environment.yml
-          generate-run-shell: true
+          init-shell: bash
       - name: Black
         run: black . --diff --check --exclude setup.py
       - name: Mypy
@@ -37,8 +45,22 @@ jobs:
       - name: Full suite
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: pytest -v --gui --cov -ra
+      - name: Compare interpPlate with the base on the same runner
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.setup.outcome == 'success' }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base" 5d71e5f8fefd399a12443bba4a87f6506992d7a0
+          target=tests/test_cadquery.py::TestCadQuery::test_interpPlate
+          for tree in "$RUNNER_TEMP/base" "$GITHUB_WORKSPACE"; do
+            (
+              cd "$tree"
+              git rev-parse HEAD
+              python -c 'import cadquery, pathlib; print(cadquery.__file__); assert pathlib.Path(cadquery.__file__).resolve().is_relative_to(pathlib.Path.cwd())'
+              python -m pytest -q --tb=short "$target" || echo "Diagnostic exit: $?"
+            )
+          done
 
   conda:
+    if: inputs.scope == 'full' || inputs.scope == 'retry' || inputs.scope == 'conda'
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -52,7 +74,7 @@ jobs:
           python-version: '3.13'
           channels: conda-forge
       - shell: bash -el {0}
-        run: conda install -y conda-build conda-verify libarchive
+        run: conda install -y conda-build libarchive
       - name: Build and test Conda package
         shell: bash -el {0}
         working-directory: conda
@@ -62,6 +84,7 @@ jobs:
         run: conda build -c conda-forge --no-anaconda-upload .
 
   wheel:
+    if: inputs.scope == 'full'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -79,6 +102,7 @@ jobs:
         working-directory: dist
 
   docker:
+    if: inputs.scope == 'full'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -89,6 +113,7 @@ jobs:
       - run: docker run --rm -v "$PWD:/host" -w /host cq-test pytest tests/ -ra
 
   apptainer:
+    if: inputs.scope == 'full'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     container:
