@@ -1,8 +1,7 @@
 name: Hull CI
 
 on:
-  push:
-    branches: [ci_hull_arcs_v2]
+  workflow_dispatch:
 
 permissions:
   contents: read
