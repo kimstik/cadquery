@@ -1,5 +1,5 @@
 from itertools import permutations
-from math import pi
+from math import acos, pi, sqrt
 
 import pytest
 
@@ -74,10 +74,11 @@ def test_eq():
     assert p != None
 
 
-def test_lines_only():
+@pytest.mark.parametrize("y", [0, -5e-8])
+def test_lines_only(y):
     edges = [
-        cq.Edge.makeLine(cq.Vector(0, 0), cq.Vector(4, 0)),
-        cq.Edge.makeLine(cq.Vector(4, 0), cq.Vector(0, 3)),
+        cq.Edge.makeLine(cq.Vector(0, 0), cq.Vector(4, y)),
+        cq.Edge.makeLine(cq.Vector(4, y), cq.Vector(0, 3)),
         cq.Edge.makeLine(cq.Vector(0, 3), cq.Vector(0, 0)),
     ]
 
@@ -134,10 +135,18 @@ def test_geometry_inside_circle(inner):
     assert area(outer + [inner]) == pytest.approx(area(outer))
 
 
-def test_circle_with_nested_only():
-    edges = [cq.Edge.makeCircle(20.0, (0, 0, 0)), cq.Edge.makeCircle(5.0, (2, 0, 0))]
-
-    assert area(edges) == pytest.approx(400 * pi)
+@pytest.mark.parametrize(
+    "inner",
+    [
+        cq.Edge.makeCircle(5.0, (2, 0, 0)),
+        cq.Edge.makeCircle(40.0, (0, -40, 0), angle1=80, angle2=100),
+        cq.Edge.makeCircle(5.0, (0, -15, 0)),
+    ],
+    ids=["circle", "larger radius arc", "internal tangency"],
+)
+def test_circle_with_nested_only(inner):
+    for edges in permutations([cq.Edge.makeCircle(20.0), inner]):
+        assert area(edges) == pytest.approx(400 * pi)
 
 
 @pytest.mark.parametrize(
@@ -215,6 +224,26 @@ def test_two_circles():
     assert area(edges) == pytest.approx(25.943, abs=1e-3)
 
 
+@pytest.mark.parametrize("delta", [1e-9, 1e-13])
+def test_nearly_equal_radii(delta):
+    # The common tangent must not depend on the distance from the origin.
+    edges = [cq.Edge.makeCircle(1), cq.Edge.makeCircle(1 + delta, (4, 0, 0))]
+
+    for x in (0, 10000):
+        assert area([e.translate((x, x, 0)) for e in edges]) == pytest.approx(8 + pi)
+
+
+@pytest.mark.parametrize("start", [0, 180])
+def test_arc_tangent_to_inner_circle(start):
+    edges = [
+        cq.Edge.makeCircle(2, angle1=start, angle2=start + 180),
+        cq.Edge.makeCircle(1, (1, 0, 0)),
+    ]
+
+    # Half disc, triangle up to the tangent and sector of the inner circle.
+    assert area(edges) == pytest.approx(2 * pi + sqrt(2) + acos(-1 / 3) / 2)
+
+
 def test_partial_arc():
     edges = [
         cq.Edge.makeCircle(10.0, (0, 0, 0), angle1=0, angle2=180),
@@ -258,8 +287,30 @@ def test_three_point_arc_endpoints():
             ],
             3 + pi / 16,
         ),
+        (
+            [
+                cq.Edge.makeCircle(1, angle1=90, angle2=270),
+                cq.Edge.makeCircle(1, (4, 0, 0), angle1=270, angle2=90),
+            ],
+            8 + pi,
+        ),
+        (
+            [
+                cq.Edge.makeCircle(1, angle1=315, angle2=45),
+                cq.Edge.makeCircle(1, angle1=0, angle2=15),
+                cq.Edge.makeCircle(1, angle1=30, angle2=135),
+            ],
+            pi / 2,
+        ),
+        (
+            [
+                cq.Edge.makeCircle(1, angle1=0, angle2=90).reverse(),
+                cq.Edge.makeCircle(1, angle1=180, angle2=270),
+            ],
+            1 + pi / 2,
+        ),
     ],
-    ids=["half disc", "concave arc", "convex arc"],
+    ids=["half disc", "concave arc", "convex arc", "capsule", "overlap", "gaps"],
 )
 def test_arc_as_entity(edges, expected):
     assert area(edges) == pytest.approx(expected)
