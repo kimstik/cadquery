@@ -81,7 +81,7 @@ jobs:
         env:
           PYTHON_VERSION: '3.13'
           PACKAGE_VERSION: '2.9.0dev'
-        run: conda build -c conda-forge --no-anaconda-upload .
+        run: conda run -n test --no-capture-output conda-build -c conda-forge --no-anaconda-upload .
 
   wheel:
     if: inputs.scope == 'full'
