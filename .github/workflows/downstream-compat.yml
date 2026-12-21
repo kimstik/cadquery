@@ -76,6 +76,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Fetch the upstream release tag used by the Conda recipe
+        run: git fetch https://github.com/CadQuery/cadquery.git tag v2.8.0
       - uses: conda-incubator/setup-miniconda@v3
         with:
           miniforge-version: latest
