@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          fetch-depth: 12
+          fetch-depth: 0
       - uses: mamba-org/setup-micromamba@v2
         id: setup
         with:
@@ -50,9 +50,19 @@ jobs:
           else
             pytest -v --gui --cov -ra
           fi
-      - name: Windows GUI in a separate process
+      - name: Windows GUI on the base and branch
         if: ${{ !cancelled() && runner.os == 'Windows' && steps.setup.outcome == 'success' }}
-        run: pytest -v --gui --cov --cov-append -ra -m gui
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base" 5d71e5f8fefd399a12443bba4a87f6506992d7a0
+          for tree in "$RUNNER_TEMP/base" "$GITHUB_WORKSPACE"; do
+            cd "$tree"
+            git rev-parse HEAD
+            result=0
+            python -c 'import pathlib, importlib.util; p=pathlib.Path(importlib.util.find_spec("cadquery").origin).resolve(); print(p); assert p.is_relative_to(pathlib.Path.cwd())'
+            python -m pytest -v --gui --cov --cov-append -ra -m gui || result=$?
+            echo "GUI $tree exit: $result"
+          done
+          exit "$result"
       - name: Compare interpPlate with the base on the same runner
         if: ${{ !cancelled() && runner.os == 'macOS' && steps.setup.outcome == 'success' }}
         run: |
