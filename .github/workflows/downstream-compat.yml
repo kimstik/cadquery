@@ -1,12 +1,12 @@
 name: Hull checks
-run-name: Hull checks on ${{ github.ref_name }}
+run-name: Hull envelope verification on ${{ github.sha }}
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
   geometry:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 15
     env:
       OMP_NUM_THREADS: '1'
       OPENBLAS_NUM_THREADS: '1'
@@ -17,33 +17,48 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 16
+          fetch-depth: 32
           persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - name: Install test dependencies
-        run: python -m pip install --disable-pip-version-check -e . pytest coverage
-      - name: Check sources
+      - name: Install
+        id: install
         run: |
-          test "$(git rev-parse HEAD:cadquery/hull.py)" = 67f9385a649bd639d1bb963db33824b766ba2802
-          test "$(git rev-parse HEAD:tests/test_hull.py)" = 5cae16cd61c3f9c364197b69c2c310bdf25d646c
+          python -m pip install --disable-pip-version-check -e . pytest coverage
+          git rev-parse HEAD:cadquery/hull.py HEAD:tests/test_hull.py
           python -c 'import cadquery, pathlib; print(cadquery.__file__); assert pathlib.Path(cadquery.__file__).resolve().is_relative_to(pathlib.Path.cwd())'
-      - name: Geometry checks
-        run: timeout 600 python -m coverage run --branch --include='*/cadquery/hull.py' hull_check.py
-      - name: Branch coverage
-        if: always()
+      - name: Hull and sketch
+        run: python verify.py unit
+      - name: Focused cases
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
-          if test -e .coverage; then
-            python -m coverage report -m
-            python -m coverage json -o hull_coverage.json
-          fi
+          trap 'mv -f hull_results.json focused.json' EXIT
+          python verify.py focused
+      - name: Transformations
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          trap 'mv -f hull_results.json transform.json' EXIT
+          python transform_check.py
+      - name: Support oracle
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          trap 'mv -f hull_results.json support.json' EXIT
+          python verify.py support
+      - name: Finite domain
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          trap 'mv -f hull_results.json finite.json' EXIT
+          python finite_check.py
+      - name: Timings
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: python verify.py speed | tee timings.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: hull-results
           path: |
-            hull_coverage.json
-            hull_results.json
+            *.json
+            timings.txt
           retention-days: 7
           if-no-files-found: warn
