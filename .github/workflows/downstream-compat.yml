@@ -28,21 +28,16 @@ jobs:
         run: |
           test "$(git rev-parse HEAD:cadquery/hull.py)" = 67f9385a649bd639d1bb963db33824b766ba2802
           test "$(git rev-parse HEAD:tests/test_hull.py)" = 5cae16cd61c3f9c364197b69c2c310bdf25d646c
+          test "$(git rev-parse HEAD:tests/test_sketch.py)" = d736899e9cc0059b8fcd54aa9fc5b44b2beb4c11
           python -c 'import cadquery, pathlib; print(cadquery.__file__); assert pathlib.Path(cadquery.__file__).resolve().is_relative_to(pathlib.Path.cwd())'
       - name: Geometry checks
-        run: timeout 600 python -m coverage run --branch --include='*/cadquery/hull.py' hull_check.py
-      - name: Branch coverage
-        if: always()
-        run: |
-          if test -e .coverage; then
-            python -m coverage report -m
-            python -m coverage json -o hull_coverage.json
-          fi
+        run: timeout 600 python hull_check.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: hull-results
           path: |
+            hull_baseline.json
             hull_coverage.json
             hull_results.json
           retention-days: 7
