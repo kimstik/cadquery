@@ -19,6 +19,7 @@ def report(cov, name):
     data = json.loads(path.read_text())
     assert list(data['files']) == [source]
     item = data['files'][source]
+    assert not item['excluded_lines']
     results[name] = {key: item[key] for key in ('summary', 'missing_lines', 'missing_branches')}
     print(name, results[name])
 
@@ -55,7 +56,16 @@ def probes():
     assert repr(p) != repr(q) and p == q
     results['signed_zero'] = [repr(p), repr(q), angle]
 
+    # Two annular supports on opposite sides of x=0 share a cell neighbour.
+    # The first separation is within EPS, the second is not.
     circle = Edge.makeCircle
+    for offset, count in ((0.25 * hull.EPS, 1), (0.75 * hull.EPS, 2)):
+        pair = [circle(2, (x, 0, 0)) for x in (-offset, offset)]
+        for seq in permutations(pair):
+            arcs, points = hull.convert_and_validate(seq)
+            assert len(arcs) == count and not points
+        results['circles across zero ' + str(offset)] = count
+
     outer, right = circle(2), circle(2, (5, 0, 0))
     for dx in (0, 0.0001, 0.001):
         inner = circle(1, (-dx, -1, 0))
@@ -64,6 +74,10 @@ def probes():
         print('left offset', dx, 'radial excess', hypot(1, dx) - 1, 'EPS', hull.EPS)
         probe('pair ' + str(dx), [outer, inner], 4 * pi)
         probe('capsule ' + str(dx), [outer, inner, right], 20 + 4 * pi)
+
+    # No y tie required: the smaller circle can start strictly lower and to the right.
+    child = circle(1, (0.0001, -1.00000002, 0))
+    probe('lower child', [outer, child], 4 * pi)
 
     # The same near contact, now strictly contained with positive clearance.
     child = circle(1, (-0.0001, -0.99999998, 0))
@@ -75,8 +89,31 @@ def probes():
         hull.find_hull([Edge.makeLine((2, 3, 0), (2, 3, 4))])
 
 
+def sensitivity():
+    from cadquery import Edge, hull
+
+    # Test whether rejecting genuine external tangents accounts for both failures.
+    # Recompile only arc_arc in memory, after both coverage snapshots are frozen.
+    text = Path(source).read_text()
+    fragment = text[text.index('def arc_arc('):text.index('NO_TANGENT =')]
+    rule = 'd2 <= (abs(dr) + EPS) ** 2'
+    assert fragment.count(rule) == 1
+    scope = vars(hull).copy()
+    exec(fragment.replace(rule, 'd2 <= dr ** 2'), scope)
+    original = hull.arc_arc
+    try:
+        hull.arc_arc = scope['arc_arc']
+        pair = [Edge.makeCircle(2), Edge.makeCircle(1, (-0.0001, -1, 0))]
+        probe('strict rule pair', pair, 4 * pi)
+        probe('strict rule capsule', pair + [Edge.makeCircle(2, (5, 0, 0))], 20 + 4 * pi)
+    finally:
+        hull.arc_arc = original
+
+
 def main():
-    cov = coverage.Coverage(branch=True, include=[source], data_file=None)
+    # The repository's stub pattern excludes match because of Tuple[float, ...].
+    cov = coverage.Coverage(branch=True, include=[source], data_file=None, config_file=False)
+    cov.set_option('report:exclude_lines', [])
     cov.start()
     status = pytest.main(['-q', 'tests/test_hull.py', 'tests/test_sketch.py'])
     cov.stop()
@@ -89,6 +126,8 @@ def main():
         cov.stop()
         report(cov, 'coverage')
         Path('hull_results.json').write_text(json.dumps(results, indent=2))
+    sensitivity()
+    Path('hull_results.json').write_text(json.dumps(results, indent=2))
     return status
 
 
