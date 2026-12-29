@@ -263,7 +263,7 @@ def test_circle_with_nested_only(inner):
     ids=["halves", "three-point arc over a circle"],
 )
 def test_coincident_arcs(pieces):
-    # the start is the circle's bottom only if the halves are read as one circle
+    # The segment lies inside the circle regardless of how it is split.
     segment = cq.Edge.makeLine(cq.Vector(-2, -3), cq.Vector(2, -3))
 
     for order in permutations(pieces):
@@ -302,7 +302,7 @@ def test_rotation_invariance():
 
 
 def test_hull_face_normal():
-    # func.face reads the edges in storage order - keep the march order
+    # func.face reads the edges in storage order, not traversal order.
     edges = [
         cq.Edge.makeLine(cq.Vector(0, 0), cq.Vector(4, 0)),
         cq.Edge.makeLine(cq.Vector(4, 0), cq.Vector(0, 3)),
@@ -310,6 +310,23 @@ def test_hull_face_normal():
     ]
 
     assert face(hull.find_hull(edges)).normalAt().z == pytest.approx(1)
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        cq.Edge.makeCircle(1, (0, 0), angle1=90, angle2=270),
+        cq.Edge.makeCircle(
+            sqrt(2), (1 - 5e-8, 3.5e-8), angle1=135.000002, angle2=225.0000021
+        ),
+    ],
+    ids=["unequal sweeps", "rounded endpoints"],
+)
+def test_lens_face_normal(other):
+    arc = cq.Edge.makeCircle(sqrt(2), (-1, 0), angle1=315, angle2=45)
+    for angle in (0, 180):
+        edges = [e.rotate((0, 0, 0), (0, 0, 1), angle) for e in (arc, other)]
+        assert face(hull.find_hull(edges)).normalAt().z == pytest.approx(1)
 
 
 def test_two_circles():

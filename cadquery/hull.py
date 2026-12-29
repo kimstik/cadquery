@@ -5,8 +5,10 @@ from math import atan2, cos, hypot, pi, sin, sqrt, tau, ulp
 from typing import Iterable, List, Tuple
 
 from OCP.Precision import Precision
+from OCP.ShapeExtend import ShapeExtend_WireData
+from OCP.ShapeFix import ShapeFix_Wire
 
-from .occ_impl.shapes import Edge, Wire, edgesToWires
+from .occ_impl.shapes import Edge, Wire
 
 
 EPS = Precision.Confusion_s()
@@ -207,12 +209,27 @@ def finalize_hull(hull: Envelope) -> Wire:
         lo = hi
     connect(previous, first)
 
-    # The vertex tolerance applies to both ends of a join.
-    wires = edgesToWires(edges, tol=2 * EPS)
-    if len(wires) != 1 or not wires[0].IsClosed():
+    data = ShapeExtend_WireData()
+    for edge in edges:
+        data.Add(edge.wrapped)
+
+    # func.face infers the normal from tangents sampled 1/11 along each edge
+    # by OCCT. Start at a left turn, even when two arcs meet within tolerance.
+    for i, a in enumerate(edges):
+        b = edges[(i + 1) % len(edges)]
+        if a.tangentAt(1 / 11).cross(b.tangentAt(1 / 11)).z > Precision.Angular_s():
+            data.SetLast(i)
+            break
+
+    # Join adjacent vertices without reordering the edges.
+    fix = ShapeFix_Wire()
+    fix.Load(data)
+    fix.FixConnected(2 * EPS)
+    result = Wire(fix.Wire())
+    if not result.IsClosed():
         raise ValueError("Hull could not be closed")
 
-    return wires[0]
+    return result
 
 
 def find_hull(edges: Iterable[Edge]) -> Wire:

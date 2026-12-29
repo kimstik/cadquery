@@ -47,6 +47,53 @@ def fusion():
     print('12 fuse cases passed')
 
 
+def lenses():
+    # Both arcs have endpoints (0, +/-1). Let 2*a, 2*b be their sweeps.
+    # a+b <= pi makes both corners convex, including the smooth limit.
+    from math import radians, tan
+    C = Edge.makeCircle
+    shapes = [(45, 90), (90, 45), (30, 30), (60, 60), (89, 89), (90, 90),
+              (10, 145), (80, 100), (120, 30), (1, 1.1), (20, 20.0001)]
+    cases=0
+    for A, B in shapes:
+        a,b = radians(A),radians(B)
+        edges = [C(1/sin(a),(-1/tan(a),0),angle1=-A,angle2=A),
+                 C(1/sin(b),(1/tan(b),0),angle1=180-B,angle2=180+B)]
+        area = sum((t-sin(t)*cos(t))/sin(t)**2 for t in (a,b))
+        length = sum(2*t/sin(t) for t in (a,b))
+        for angle in (0, 10, 30, 45, 60, 90, 120, 160, 180, 210, 240, 270, 300, 330):
+            for seq in (edges,edges[::-1]):
+                es = [e.rotate((0,0,0),(0,0,1),angle) for e in seq]
+                w = metrics(es,area,length)
+                # face() attaches pcurves. Always test it on a fresh wire.
+                assert Face.makeFromWires(w).normalAt().z > 0, ('sketch',A,B,angle)
+                f=face(hull.find_hull(es))
+                assert f.normalAt().z > 0, ('func',A,B,angle)
+                assert f.isValid() and abs(f.Area()-area)<1e-6
+                cases+=1
+    assert cases == 308
+    print(cases,'lens normals passed')
+    pair = [C(sqrt(2),(.5,8),angle1=315,angle2=45),C(1,(1.5,8),angle1=90,angle2=270)]
+    base = face(rect(1,1)).translate((1,8,0))
+    for angle in (0, 10, 30, 45, 60, 90, 120, 160, 180, 210, 240, 270, 300, 330):
+        for seq in (pair,pair[::-1]):
+            args=(0,0,0),(0,0,1),angle
+            es=[e.rotate(*args) for e in seq] if angle else seq
+            f=face(hull.find_hull(es))
+            result=base.rotate(*args).fuse(f).clean()
+            assert result.isValid() and len(result.Faces())==1 and abs(result.Area()-2.184981176099279)<1e-6, angle
+    print('28 lens fusions passed')
+    pair = [C(sqrt(2),(-1,0),angle1=315,angle2=45),
+            C(sqrt(2),(1-5e-8,3.5e-8),angle1=135.000002,angle2=225.0000021)]
+    for angle in (0, 10, 30, 45, 60, 90, 120, 160, 180, 210, 240, 270, 300, 330):
+        for seq in (pair,pair[::-1]):
+            es = [e.rotate((0,0,0),(0,0,1),angle) for e in seq] if angle else seq
+            w = metrics(es,pi-2,pi*sqrt(2),2)
+            assert Face.makeFromWires(w).normalAt().z > 0, ('sketch',angle)
+            assert face(hull.find_hull(es)).normalAt().z > 0, ('func',angle)
+    print('28 lens gaps passed')
+
+
 def triples():
     for shift in (0, 1e4, 1e6):
         for angle in (0, 13, 37, 90, 180, 270, 337):
@@ -82,4 +129,5 @@ print('Triples',len(rows),'failures',len(bad),Counter(x['result'].split('(')[0] 
 for row in bad[:10]: print(row)
 sizes()
 fusion()
+lenses()
 assert len(rows)==2520 and not bad
