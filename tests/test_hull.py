@@ -83,6 +83,24 @@ def test_short_arc_with_coincident_vertices():
     assert area([arc, cq.Edge.makeLine((0, 1), (0, -1))]) == pytest.approx(3)
 
 
+def test_short_arc_after_translation():
+    # Rounding puts the two ends of the middle arc on the same vertex.
+    edges = [
+        cq.Edge.makeCircle(1, (0, 4000)),
+        cq.Edge.makeCircle(1, (0, 3990)),
+        cq.Edge.makeCircle(1, (-1.0000001e-6, 4010)),
+    ]
+    w = hull.find_hull(edges)
+    assert w.IsClosed() and not any(e.IsClosed() for e in w.Edges())
+
+
+def test_close_circles():
+    # The common tangents are exactly one vertex tolerance long.
+    assert area(
+        [cq.Edge.makeCircle(1), cq.Edge.makeCircle(1, (0, 1e-7))]
+    ) == pytest.approx(pi + 2e-7)
+
+
 def test_tangent_after_translation():
     edges = [
         cq.Edge.makeCircle(2, (x, 0, 0), angle1=a, angle2=a + 180)

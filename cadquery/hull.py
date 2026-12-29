@@ -6,7 +6,7 @@ from typing import Iterable, List, Tuple
 
 from OCP.Precision import Precision
 
-from .occ_impl.shapes import Edge, Wire, wire
+from .occ_impl.shapes import Edge, Wire, edgesToWires
 
 
 EPS = Precision.Confusion_s()
@@ -147,8 +147,9 @@ def merge(left: Envelope, right: Envelope) -> Envelope:
             if start > stop:
                 start, stop, a, b = stop, start, b, a
 
-            # The support difference changes by at most d per radian.
-            tol = error / d
+            # Limit both the change of support (d per radian) and the
+            # displacement of either contact point (r per radian).
+            tol = error / max(d, r1, r2)
             start = cut(start, lo, hi, tol)
             stop = cut(stop, lo, hi, tol)
             if lo < start:
@@ -193,18 +194,23 @@ def finalize_hull(hull: Envelope) -> Wire:
             # OCCT adds a full turn to very short arcs. Keep a resolvable chord.
             if hi - lo <= Precision.PConfusion_s():
                 previous = connect(previous, c.offset(r, hi))
-            elif r * (hi - lo) > EPS:
-                if not edges:
-                    first = start
-                edges.append(Edge.makeCircle(r, (c.x, c.y)).trim(lo, hi))
-                previous = c.offset(r, hi)
+            else:
+                arc = Edge.makeCircle(r, (c.x, c.y)).trim(lo, hi)
+                # OCCT may have merged the endpoints of a short arc.
+                if hi - lo > pi or not arc.IsClosed():
+                    if not edges:
+                        first = start
+                    edges.append(arc)
+                    previous = c.offset(r, hi)
         lo = hi
     connect(previous, first)
 
-    if not edges:
+    # The vertex tolerance applies to both ends of a join.
+    wires = edgesToWires(edges, tol=2 * EPS)
+    if len(wires) != 1 or not wires[0].IsClosed():
         raise ValueError("Hull could not be closed")
 
-    return wire(*edges)
+    return wires[0]
 
 
 def find_hull(edges: Iterable[Edge]) -> Wire:

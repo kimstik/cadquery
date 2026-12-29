@@ -1,7 +1,7 @@
 """Probe edge construction at the angular and physical tolerance boundaries."""
 from collections import Counter
 from pathlib import Path
-from math import degrees, pi, tau, ulp, sqrt
+from math import degrees, pi, tau, ulp, sqrt, hypot, nextafter
 import json
 from cadquery import Edge, Face, hull
 from OCP.Precision import Precision
@@ -16,8 +16,11 @@ def test(name, value, edges, A=None, length=None, xmin=None):
             w=hull.find_hull(edges[::-1] if rev else edges)
             row.update(closed=w.IsClosed(), valid=w.isValid(), length=w.Length(),n=len(w.Edges()))
             assert row['closed'] and row['valid'], 'wire'
-            assert len(list(w))==row['n']==len(w.Vertices()), 'topology'
+            assert len(list(w))==row['n']==len(set(w.Vertices())), 'topology'
             for e in w.Edges():
+                assert not e.IsClosed() or row['n']==1,'loop'
+                if name=='tangent' and e.geomType()=='CIRCLE':
+                    assert abs(e.Length()-pi)<1e-9, 'contact displacement'
                 if e.geomType()=='CIRCLE':
                     lo,hi=e.bounds()
                     assert hi-lo <= tau+1e-14, 'extra-turn'
@@ -49,7 +52,15 @@ for i in (1,2,3,4,6,8,16,32,64,128):
         # Exactly tangent caps with tiny offsets. The outer half alone has area 2*pi.
         edges=[C(2,angle1=0,angle2=180),C(1,(0,1+i*ulp(1.)))]
         test('internal',(i,a),[e.rotate((0,0,0),(0,0,1),a) for e in edges],2*pi,4+tau)
-for i in (.2,.4,.7,.9,1.1,1.25,1.5,1.9,2.1):
+for x in (2**26,2**20,2**12,1):
+    dx,dy=3*ulp(float(x)),max(16*ulp(float(x)),2.5e-7)
+    d=hypot(dx,dy)
+    test('tangent',x,[C(1,(x,0)),C(1,(x+dx,dy))],pi+2*d,tau+2*d)
+for y in (0,4000,1e6):
+    for x in (-1.0000001e-6,-1.e-6,-0.999999e-6):
+        p=10+hypot(10,x)+hypot(20,x)
+        test('rounded', (x,y),[C(1,(0,y)),C(1,(0,y-10)),C(1,(x,y+10))],pi+p+5*abs(x),tau+p)
+for i in (.2,.4,.7,.9,nextafter(1.,0),1.,nextafter(1.,2),1.0000001,1.1,1.25,1.5,1.9,2.1):
     for a in (0,15,30,45,60,90,180,210,270,330):
         # Equal disks at close centers have a known stadium envelope.
         d=i*1.e-7
@@ -62,4 +73,4 @@ Path('boundary.json').write_text(json.dumps(rows))
 bad=[r for r in rows if r['result']!='ok']
 print('Total',len(rows),'failed',len(bad),Counter((r['name'],r['result']) for r in bad))
 for row in bad[:12]:print(row)
-assert len(rows)==842 and not bad
+assert len(rows)==948 and not bad
