@@ -173,6 +173,32 @@ def designs():
     yield 'four-holes', (big, unit, north, x, (0, 0, 2, 0, 360))
 
 
+def stress():
+    # The cap above a segment remains eps deep as its normal interval
+    # shrinks to 2*eps/span. Omitting it loses eps in support at the top.
+    for radius in (1, 100):
+        outer = (0, 0, radius, 0, 360)
+        for eps in (0.1, 0.001, 0.00001, 0.000002):
+            for span in (10, 100, 1000, 10000):
+                if span <= radius:
+                    continue
+                for theta in (0, pi / 3, pi / 2, pi):
+                    u = rect(1, theta)
+                    a, b = u * (radius - eps + span * 1j), u * (radius - eps - span * 1j)
+                    side = (a.real, a.imag, b.real, b.imag)
+                    yield 'cap', (outer, side)
+                    yield 'cap-reverse', (side, outer)
+                    a, b = a - u, b - u
+                    yield 'cap-disks', (outer, (a.real, a.imag, 1, 0, 360), (b.real, b.imag, 1, 0, 360))
+                    yield 'cap-middle', (outer, (-span, -eps, radius, 0, 360), (span, -eps, radius, 0, 360))
+            for theta in (0, pi / 3, pi / 2, pi):
+                d = rect(eps, theta)
+                yield 'close-disks', (outer, (d.real, d.imag, radius, 0, 360))
+                yield 'close-arcs', ((0, 0, radius, 0, 180), (d.real, d.imag, radius, 90, 180))
+                yield 'tiny-gap', ((0, 0, radius, 0, 360 - degrees(eps / radius)), (0, 0, 0.25, 0))
+                yield 'short-edge', (outer, (radius, 0, radius + eps, eps))
+
+
 def cases():
     for tag, specs in designs():
         for perm in dict.fromkeys(permutations(specs)) if len(specs) <= 3 else [specs, specs[::-1]]:
@@ -297,7 +323,7 @@ def main():
     examples = {}
     tags = set()
     seen = set()
-    planned = list(cases())
+    planned = list(stress()) + list(cases())
     print('Generated', len(planned), 'cases')
     for tag, specs in planned:
         if specs in seen:
