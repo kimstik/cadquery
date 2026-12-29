@@ -5,7 +5,7 @@ in the entity list yields A->B->A, not A->C->A. B is contained in C.
 The exact model excludes tolerances except in the tangent-existence guard.
 """
 
-from z3 import And, Not, Or, Reals, SolverFor, is_true, sat, simplify, unsat
+from z3 import And, If, Not, Or, Reals, SolverFor, is_true, sat, simplify, unsat
 
 
 results = []
@@ -249,6 +249,63 @@ def counterexamples():
           [unit((u, v)), u != 1], And(side((1, 0), (1, 0), (u, v)) == 0, u < 1))
 
 
+def interval_maximum():
+    # On a closed proper overlap, set n=d/|d|. The same arc-support lemma
+    # now maximizes d.p-k over directions p, rather than over input points.
+    a, b, u, v, x, y = Reals('a b u v x y')
+    n, p = (u, v), (x, y)
+    direction = [unit((a, b)), b > 0, unit(n)]
+    witness = If(u >= a, u, a), If(u >= a, v, If(v >= 0, b, -b))
+    peak = dot(n, witness)
+    check('closed overlap maximum is attained at the proposed direction', direction,
+          And(unit(witness), witness[0] >= a, peak == If(u >= a, 1, a*u+b*If(v >= 0, v, -v))))
+    check('no feasible direction exceeds that maximum', direction + [unit(p), x >= a],
+          dot(n, p) <= peak)
+    L, k, lo, hi, sample = Reals('L k lo hi sample')
+    # The bound above is sharp. For d=0 take L=0 and any unit n.
+    large = If(u >= a, 1, If(lo > hi, lo, hi))
+    check('A dominates iff both ends and any feasible d/length pass the comparison',
+          [L >= 0, lo <= 1, hi <= 1, sample <= large],
+          And((L*large <= k) == And(L*lo <= k, L*hi <= k, Or(u < a, L <= k)),
+              Or(L*large > k, L*sample <= k)))
+
+
+def clip_events():
+    # Use any order coordinate on [0,4) after the seam, with 4 = 0. Roots
+    # are canonical; a cell from the list merge may end at 4. Never assume
+    # that a subinterval shorter than half a turn contains at most one root.
+    U, V, L, R, x = Reals('cw ccw lo hi x')
+    common = [U >= 0, U < 4, V >= 0, V < 4, U != V, L >= 0, L < R, R <= 4]
+
+    def inside(y):
+        p = If(y == 4, 0, y)
+        return If(U < V, And(U < p, p < V), Or(U < p, p < V))
+
+    def right(y):
+        return Or(y == U, inside(y))
+
+    def event(y):
+        return And(L < y, y < R)
+
+    cut = Or(event(U), event(V))
+    check('without a strict interior root, the right owner at L wins throughout (L,R)',
+          common + [Not(cut), x > L, x < R], And(inside(x) == right(L), x != U, x != V))
+    check('without a strict interior root, both closed ends agree or tie',
+          common + [Not(cut)], And(Or(L == U, L == V, inside(L) == right(L)),
+                                   Or(If(R == 4, 0, R) == U, If(R == 4, 0, R) == V,
+                                      inside(R) == right(L))))
+    for root, other, after in [(U, V, True), (V, U, False)]:
+        a, b = If(And(other < root, other > L), other, L), If(And(other > root, other < R), other, R)
+        before_x, after_x = (a+root)/2, (root+b)/2
+        check('an interior ' + str(root) + ' forces both strict winners', common + [event(root)],
+              And(L < before_x, before_x < root, root < after_x, after_x < R,
+                  before_x != other, after_x != other, inside(before_x) != after, inside(after_x) == after))
+    reached_u, reached_v = And(L < U, U <= x), And(L < V, V <= x)
+    owner = If(reached_u, Or(Not(reached_v), U > V), And(Not(reached_v), right(L)))
+    check('last event through x gives its right owner even on a clipped wrap or exact tie',
+          common + [L <= x, x < R], owner == right(x))
+
+
 def verify():
     oriented_tangent()
     support_order()
@@ -259,6 +316,8 @@ def verify():
     arc_support()
     tie_order()
     counterexamples()
+    interval_maximum()
+    clip_events()
     return results
 
 
