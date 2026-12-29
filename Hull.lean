@@ -1222,7 +1222,7 @@ theorem tangent_turn {a b g p : F} (an : 0 ≤ a) (ord : a ≤ b) (gn : 0 ≤ g)
 -- For two sampled directions, testing both orders is independent of how the
 -- endpoints were joined. The parallel case is left to the plane of the arc.
 omit [DecidableLE F] [DecidableLT F] in
-theorem sampled_lens (a b : Vec F) (eps : F) (nn : 0 ≤ eps) :
+theorem sampled_lens (a b : Vec F) (eps : F) :
     let ab := a.x*b.y - a.y*b.x
     let ba := b.x*a.y - b.y*a.x
     (eps < ab ∧ ba < -eps) ∨ (eps < ba ∧ ab < -eps) ∨
