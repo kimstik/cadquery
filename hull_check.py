@@ -8,6 +8,8 @@ from pathlib import Path
 
 import cadquery as cq
 from cadquery import hull
+import support_check as oracle
+from OCP.Precision import Precision
 
 
 def revision(ref):
@@ -36,6 +38,13 @@ def cases():
     d = 5e-6
     yield 'seam', [circle(r), circle(r, d, r), circle(r, 0, 2*r)]
     yield 'closure', [circle(r), cq.Edge.makeLine((-r, -r+d), (r, -r+d))]
+    yield 'bottom_c', [circle(1.0000002), circle(1, 9e-8, -2.95e-7)]
+    for h in (5e-7, 2.5e-5, 1e-4):
+        yield 'tiny_' + str(h), [circle(50000), circle(50000, -100000, h), circle(50000, 100000, h)]
+    yield 'line_seam', [cq.Edge.makeLine((1, 0, 0), (0, 1, 0)),
+                        cq.Edge.makeLine((0, -1, 0), (1, math.sin(math.tau), 0))]
+    yield 'axial', [circle(10, 0, 0, 0, 180), circle(10, 0, 0.001, 90, 270)]
+    yield 'middle', [circle(100), circle(100, -10000, -2e-6), circle(100, 10000, -2e-6)]
 
 
 def run(m, edges):
@@ -92,4 +101,15 @@ for name, edges in cases():
               'cyclic', sum('repeat' in r for r in rows), 'error', sum('error' in r for r in rows),
               'closed valid', sum(bool(r.get('closed') and r.get('valid') and r.get('face')) for r in rows),
               'first', rows[0])
-Path('hull_results.json').write_text(json.dumps(results, indent=2))
+print('PConfusion', Precision.PConfusion_s())
+replay = dict(focused=results, pconfusion=Precision.PConfusion_s(), matrix={})
+path = Path('hull_results.json')
+for ref, mod in reversed(versions):
+    print('Support comparison', ref)
+    oracle.find_hull = mod.find_hull
+    oracle.main()
+    rows = json.loads(path.read_text())
+    replay['matrix'][ref] = rows
+    path.write_text(json.dumps(replay))
+    assert len(rows) == 1734
+    assert all(a['input'] == b['input'] for a, b in zip(rows, replay['matrix']['129d304']))
