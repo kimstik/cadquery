@@ -1,49 +1,32 @@
-name: Hull checks
-run-name: Hull checks on ${{ github.ref_name }}
+name: Hull proofs
+run-name: Hull proofs on ${{ github.ref_name }}
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  geometry:
+  lean:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
-    env:
-      OMP_NUM_THREADS: '1'
-      OPENBLAS_NUM_THREADS: '1'
-      MKL_NUM_THREADS: '1'
-      PYTHONUNBUFFERED: '1'
-      PYTHONHASHSEED: '0'
-      NUMBA_DISABLE_JIT: '1'
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 6
           persist-credentials: false
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-      - name: Install test dependencies
-        run: python -m pip install --disable-pip-version-check -e . pytest coverage
-      - name: Check sources
+      - name: Install Lean 4 with Std
+        env:
+          VERSION: 4.37.0
+          SHA256: 7b808df6098591a7f3ce1d473e7a6d55043683fc9fb35242db744ce871f25a43
+        working-directory: ${{ runner.temp }}
         run: |
-          test "$(git rev-parse HEAD:cadquery/hull.py)" = 67f9385a649bd639d1bb963db33824b766ba2802
-          test "$(git rev-parse HEAD:tests/test_hull.py)" = 5cae16cd61c3f9c364197b69c2c310bdf25d646c
-          python -c 'import cadquery, pathlib; print(cadquery.__file__); assert pathlib.Path(cadquery.__file__).resolve().is_relative_to(pathlib.Path.cwd())'
-      - name: Geometry checks
-        run: timeout 600 python -m coverage run --branch --include='*/cadquery/hull.py' hull_check.py
-      - name: Branch coverage
-        if: always()
+          curl --retry 3 -fsSL "https://github.com/leanprover/lean4/releases/download/v$VERSION/lean-$VERSION-linux.tar.zst" -o lean.tar.zst
+          echo "$SHA256  lean.tar.zst" | sha256sum --check
+          tar --zstd -xf lean.tar.zst
+          echo "$PWD/lean-$VERSION-linux/bin" >> "$GITHUB_PATH"
+      - name: Check envelope proofs and audit axioms
+        shell: bash
         run: |
-          if test -e .coverage; then
-            python -m coverage report -m
-            python -m coverage json -o hull_coverage.json
+          lean --version
+          lean -j1 -DwarningAsError=true Hull.lean | tee "$RUNNER_TEMP/proof.log"
+          grep -F "'Hull.exact_hull' depends on axioms:" "$RUNNER_TEMP/proof.log"
+          if grep 'depends on axioms:' "$RUNNER_TEMP/proof.log" | grep -Ev 'depends on axioms: \[propext(, Classical.choice, Quot.sound)?\]$'; then
+            exit 1
           fi
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: hull-results
-          path: |
-            hull_coverage.json
-            hull_results.json
-          retention-days: 7
-          if-no-files-found: warn
