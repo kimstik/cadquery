@@ -1,4 +1,4 @@
-"""Exact real obligations for oriented tangent selection in cadquery/hull.py.
+"""Exact real obligations for directed tangents and the support envelope.
 
 Prediction: A=(0,r;r), B=(d,r;r), C=(d,r+h;r+h) with B before C
 in the entity list yields A->B->A, not A->C->A. B is contained in C.
@@ -97,8 +97,86 @@ def contact_tie():
           And(h*h <= (h+eps)**2, 2*(r+h) > 2*r + eps))
 
 
+def dot(a, b):
+    return a[0]*b[0] + a[1]*b[1]
+
+
+def cross(a, b):
+    return a[0]*b[1] - a[1]*b[0]
+
+
+def diff(a, b):
+    return a[0]-b[0], a[1]-b[1]
+
+
+def side(a, b, n):
+    return cross(diff(b, a), diff(n, a))
+
+
+def unit(v):
+    return dot(v, v) == 1
+
+
+def chord_interval():
+    # Work in a's frame. Its positive x axis is the cut of the CCW order.
+    a, b, n = Reals('ax ay'), Reals('bx by'), Reals('nx ny')
+    frame = lambda w: (dot(a, w), cross(a, w))
+    identity('unit rotation preserves length and chord sign',
+             (dot(frame(n), frame(n)), dot(a, a)*dot(n, n)),
+             (side(frame(a), frame(b), frame(n)), dot(a, a)*side(a, b, n)))
+    a = (1, 0)
+    domain = [unit(b), unit(n), b[0] != 1]
+    # Both b and n are after the cut, except for n = a. Within either
+    # half-turn (0,pi] or (pi,2*pi) a positive cross product means earlier.
+    upper_b, upper_n = b[1] >= 0, n[1] >= 0
+    before = Or(And(upper_n, Not(upper_b)), And(upper_n == upper_b, cross(n, b) > 0))
+    check('open CCW interval iff right of chord (minor, semicircle or major)', domain,
+          (side(a, b, n) < 0) == And(n[0] != 1, before))
+    check('the only unit directions on the chord are its endpoints', domain,
+          (side(a, b, n) == 0) == Or(n[0] == 1, And(n[0] == b[0], n[1] == b[1])))
+
+
+def support_roots():
+    # d = center_B - center_A, k = r_A - r_B. At unit n the advantage
+    # of B is E-k, and Y is the tangential advance from contact A to B.
+    x, y, k, s, u, v = Reals('dx dy k s u v')
+    d, n = (x, y), (u, v)
+    q, E, Y = dot(d, d), dot(d, n), cross(n, d)
+    identity('normal and tangent components reconstruct every direction',
+             (E*E + Y*Y, q*dot(n, n)), (q*u, E*x + Y*y), (q*v, E*y - Y*x),
+             (x*dot(n, n), E*u - Y*v), (y*dot(n, n), E*v + Y*u))
+    # Multiply roots and test direction by q to keep all identities polynomial.
+    cw = k*x + s*y, k*y - s*x
+    ccw = k*x - s*y, k*y + s*x
+    for name, root, t in [('CW', cw, s), ('CCW', ccw, -s)]:
+        identity(name + ' root length, support and signed contact advance',
+                 (dot(root, root), q*(k*k+s*s)), (dot(root, d), q*k), (cross(root, d), q*t))
+    identity('directed root chord measures negative support difference',
+             (side(cw, ccw, (q*u, q*v)), -2*s*q*(E-k)))
+    q, E, Y = Reals('q E Y')
+    domain = [q == E*E + Y*Y]
+    crossing = domain + [q > k*k, s > 0, s*s == q-k*k]
+    check('all ties reconstruct one of the two distinct roots', crossing,
+          And(q > 0, (E == k) == Or(And(E == k, Y == s), And(E == k, Y == -s))))
+    chord = -2*s*q*(E-k)
+    check('B wins exactly on open CW to CCW, A on the complement except ties', crossing,
+          And((E > k) == (chord < 0), (E < k) == (chord > 0), (E == k) == (chord == 0)))
+    check('strict containment: larger radius wins on the entire common domain', domain + [q < k*k],
+          And((E > k) == (k < 0), (E < k) == (k > 0)))
+    check('internal contact: larger radius wins except at the common contact', domain + [q == k*k, k != 0],
+          And((E-k)*k <= 0, (E == k) == And(Y == 0, E*k > 0)))
+    check('identical disks: all contacts and supports coincide', domain + [q == 0, k == 0],
+          And(E == k, Y == 0))
+
+
 def verify():
     oriented_tangent()
     support_order()
     contact_tie()
+    chord_interval()
+    support_roots()
     return results
+
+
+if __name__ == '__main__':
+    print(len(verify()), 'exact obligations passed')

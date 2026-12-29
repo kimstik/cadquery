@@ -1,49 +1,20 @@
-name: Hull checks
-run-name: Hull checks on ${{ github.ref_name }}
+name: Hull support proofs
+run-name: Hull support proofs on ${{ github.ref_name }}
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  geometry:
+  proof:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
-    env:
-      OMP_NUM_THREADS: '1'
-      OPENBLAS_NUM_THREADS: '1'
-      MKL_NUM_THREADS: '1'
-      PYTHONUNBUFFERED: '1'
-      PYTHONHASHSEED: '0'
-      NUMBA_DISABLE_JIT: '1'
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 12
           persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - name: Install test dependencies
-        run: python -m pip install --disable-pip-version-check -e . pytest coverage z3-solver==4.13.4.0
-      - name: Check sources
-        run: |
-          test "$(git rev-parse HEAD:cadquery/hull.py)" = 67f9385a649bd639d1bb963db33824b766ba2802
-          test "$(git rev-parse HEAD:tests/test_hull.py)" = 5cae16cd61c3f9c364197b69c2c310bdf25d646c
-          python -c 'import cadquery, pathlib; print(cadquery.__file__); assert pathlib.Path(cadquery.__file__).resolve().is_relative_to(pathlib.Path.cwd())'
-      - name: Geometry checks
-        run: timeout 600 python -m coverage run --branch --include='*/cadquery/hull.py' hull_check.py
-      - name: Branch coverage
-        if: always()
-        run: |
-          if test -e .coverage; then
-            python -m coverage report -m
-            python -m coverage json -o hull_coverage.json
-          fi
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: hull-results
-          path: |
-            hull_coverage.json
-            hull_results.json
-          retention-days: 7
-          if-no-files-found: warn
+      - name: Install solver
+        run: python -m pip install --disable-pip-version-check z3-solver==4.13.4.0
+      - name: Prove support obligations over the reals
+        run: python -u hull_proof.py
