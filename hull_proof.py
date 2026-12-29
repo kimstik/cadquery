@@ -434,6 +434,19 @@ def face_normal():
           And(turn > p, turn < 2*p))
     check('equal sweep lens: parallel tangents for every sample', convex+[chords == p, a == b],
           turn == p)
+    # Deliberate gaps break the exact chord assumption. The direct cross test
+    # needs neither the gap size nor the sweeps. No normalization error modeled.
+    x,y,u,v,eps = Reals('ax ay bx by angular')
+    ab, ba = x*v-y*u, u*y-v*x
+    chosen = If(ab > eps, ab, If(ba > eps, ba, ab))
+    check('two edges: either the selected turn is positive or both are parallel within tolerance',
+          [eps >= 0], Or(chosen > eps, And(ab >= -eps, ab <= eps, ba >= -eps, ba <= eps)))
+    # Compare the actual lookups with uncertain cross errors bounded by h.
+    err1, err2, h = Reals('err1 err2 h')
+    check('two directions: robust positive order outside the angular band',
+          [eps >= 0,h >= 0,h <= eps, -h <= err1,err1 <= h, -h <= err2,err2 <= h,
+           Or(ab > eps+h,ab < -eps-h)],
+          If(ab+err1 > eps, ab > 0, And(ba+err2 > eps,ba > 0)))
 
 
 def verify():
