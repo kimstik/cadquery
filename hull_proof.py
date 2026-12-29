@@ -169,12 +169,96 @@ def support_roots():
           And(E == k, Y == 0))
 
 
+def arc_frame():
+    # For proper arc S->E, rotate axes to (right normal to E-S, E-S)/length.
+    start, end, p = Reals('sx sy'), Reals('ex ey'), Reals('px py')
+    chord = diff(end, start)
+    frame = lambda w: (cross(w, chord), dot(w, chord))
+    S, E, P = map(frame, [start, end, p])
+    identity('right-handed chord frame before division by length',
+             (dot(P, P), dot(chord, chord)*dot(p, p)),
+             (dot(S, P), dot(chord, chord)*dot(start, p)),
+             (S[0], E[0]), (E[1] - S[1], dot(chord, chord)),
+             (E[1] + S[1], dot(end, end)-dot(start, start)),
+             (S[0]-P[0], side(start, end, p)))
+    l, b, c = Reals('length b c')
+    check('unit endpoints become (a,-b), (a,b) with b strictly positive',
+          [l > 0, (b-c)*l == l*l, (b+c)*l == 0], And(2*b == l, b == -c, b > 0))
+
+
+def arc_support():
+    a, b, u, v, x, y = Reals('a b u v x y')
+    S, E, M = (a, -b), (a, b), (-1, 0)
+    n, p = (u, v), (x, y)
+    proper = [unit(E), b > 0]
+    domain = proper + [unit(n)]
+    identity('arc is exactly x >= a in this frame', (side(S, E, p), 2*b*(a-x)))
+    check('a feasible radial contact uniquely maximizes support on the unit circle',
+          [unit(n), unit(p)], And(dot(n, p) <= 1, (dot(n, p) == 1) == And(u == x, v == y)))
+    # Outside the arc the larger endpoint projection is a*u + b*abs(v).
+    # Mirror y and v if v<0. Then v>=0 and the preferred endpoint is E.
+    check('endpoint support difference and tie', domain,
+          And((dot(n, E) > dot(n, S)) == (v > 0), (dot(n, E) == dot(n, S)) == (v == 0)))
+    check('exterior normal lies between endpoint normal and outward chord normal',
+          domain + [u < a, v >= 0], b*u - a*v < 0)
+    identity('exterior support gap decomposes into radial and chord terms',
+             (b*dot(n, diff(p, E)), v*dot(E, diff(p, E)) + (b*u - a*v)*(x-a)))
+    radial, coef = Reals('radial coef')
+    check('no interior point ties either winning endpoint outside the arc',
+          [radial <= 0, coef < 0, v >= 0, x > a], v*radial + coef*(x-a) < 0)
+    check('complement splits exactly at M, right normal to the closing chord E->S', domain,
+          And((side(E, M, n) < 0) == And(u < a, v > 0),
+              (side(M, S, n) < 0) == And(u < a, v < 0),
+              And(u < a, v == 0) == And(u == -1, v == 0)))
+    check('M equals the negative normalized endpoint sum only on a minor arc', proper,
+          And((2*a < 0) == (cross(S, E) < 0), (2*a == 0) == (cross(S, E) == 0)))
+
+
+def tie_order():
+    # Advance along T=(-ny,nx), then radius, orders ties on the next open cell.
+    # t = tan(turn/2) can have either sign. Only compare candidates still active.
+    d, e, t = Reals('advance radius_excess t')
+    gain = 2*t*(d + e*t)
+    small = [t != 0, Or(d == 0, t*t*e*e < d*d)]
+    check('both one-sided winners: signed advance first, then larger radius', small,
+          And((gain > 0) == Or(d*t > 0, And(d == 0, e > 0)),
+              (gain == 0) == And(d == 0, e == 0)))
+    L, k = Reals('L k')
+    # For d!=0, n=+/-d/L gives E=+/-L. For d=0 every E=0.
+    check('extremal directions witness necessity of containment', [L >= 0],
+          And((L-k <= 0) == And(k >= 0, L*L <= k*k),
+              (-L-k >= 0) == And(k <= 0, L*L <= k*k),
+              And(L-k > 0, -L-k < 0) == (L*L > k*k)))
+
+
+def counterexamples():
+    # A=((0,0),27), B=((24,10),2). Normals from east to north.
+    s, m, w = Reals('root midpoint_component one_thirteenth')
+    domain = [s > 0, s*s == 51, m > 0, 2*m*m == 1, 13*w == 1]
+    advantage = lambda x, y: 24*x + 10*y - 25
+    check('counterexample: ends AND midpoint miss two switches on a quarter turn', domain,
+          And(advantage(1, 0) < 0, advantage(m, m) < 0, advantage(0, 1) < 0,
+              unit((12*w, 5*w)), advantage(12*w, 5*w) > 0,
+              600+10*s > 0, 250-24*s > 0, 600-10*s > 0, 250+24*s > 0))
+    # Outer arc center 0 radius 2, south->east. Inner circle center (1,0)
+    # radius 1. Same contact (2,0) at east. The outer arc ends right there.
+    u, v = Reals('u v')
+    check('counterexample: nested disk wins as soon as outer arc expires',
+          [unit((u, v)), u > 0, v > 0], And(2 > 1+u, 1+u > 2*u, 1+u > -2*v))
+    check('counterexample: equal ends do not distinguish a point from a full turn',
+          [unit((u, v)), u != 1], And(side((1, 0), (1, 0), (u, v)) == 0, u < 1))
+
+
 def verify():
     oriented_tangent()
     support_order()
     contact_tie()
     chord_interval()
     support_roots()
+    arc_frame()
+    arc_support()
+    tie_order()
+    counterexamples()
     return results
 
 
