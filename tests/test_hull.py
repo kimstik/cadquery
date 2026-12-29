@@ -77,6 +77,12 @@ def test_short_arc():
     assert w.Length() == pytest.approx((8 + 2 * pi) * r)
 
 
+def test_short_arc_with_coincident_vertices():
+    # OCCT can give a short arc the same vertex at both ends.
+    arc = cq.Edge.makeCircle(1, (2, 0, 0), angle1=0, angle2=0.000003)
+    assert area([arc, cq.Edge.makeLine((0, 1), (0, -1))]) == pytest.approx(3)
+
+
 def test_tangent_after_translation():
     edges = [
         cq.Edge.makeCircle(2, (x, 0, 0), angle1=a, angle2=a + 180)
@@ -154,6 +160,12 @@ def test_arc_inside_hull(outer, arc):
 
 def test_single_circle():
     assert area([cq.Edge.makeCircle(5.0, (0, 0, 0))]) == pytest.approx(25 * pi)
+
+
+def test_short_tangents():
+    # Each tangent is shorter than the vertex tolerance, but together they span it.
+    edge = cq.Edge.makeLine((0, 0), (1 + 2 ** -49, 0))
+    assert area([cq.Edge.makeCircle(1), edge]) == pytest.approx(pi)
 
 
 def test_march_closes():
@@ -312,11 +324,10 @@ def test_partial_arc():
     assert h.BoundingBox().ymin == pytest.approx(0.0)
 
 
-def test_three_point_arc_endpoints():
-    e = cq.Sketch().arc((10, 20), 5, 180, 90)._edges[0]
-    (a,), _ = hull.convert_and_validate([e])
-
-    assert (a.s.x, a.s.y) == pytest.approx((e.startPoint().x, e.startPoint().y))
+@pytest.mark.parametrize("start, sweep", [(180, 90), (270, -90)])
+def test_three_point_arc_endpoints(start, sweep):
+    box = cq.Sketch().arc((10, 20), 5, start, sweep).hull().val().BoundingBox()
+    assert (box.xmin, box.ymin, box.xmax, box.ymax) == pytest.approx((5, 15, 10, 20))
 
 
 @pytest.mark.parametrize(

@@ -5,15 +5,25 @@ import signal
 import coverage
 
 case = sys.argv[1]
-if case=='unit':
+if case in ('unit','probe'):
     cov = coverage.Coverage(branch=True,include=['cadquery/hull.py'],config_file=False,data_file=None)
     cov.set_option('report:exclude_lines',[])
     cov.start()
     import pytest
     rc=pytest.main(['-q','--tb=short','tests/test_hull.py','tests/test_sketch.py'])
-    cov.stop()
-    cov.report(show_missing=True)
-    cov.json_report(outfile='hull_coverage.json')
+    if case=='probe':
+        from cadquery import hull, Edge
+        try:
+            with pytest.raises(ValueError):hull.find_hull([Edge.makeLine((0,0,0),(0,0,1))])
+            import boundary_check
+        finally:
+            cov.stop()
+            cov.report(show_missing=True)
+            cov.json_report(outfile='probe_coverage.json')
+    else:
+        cov.stop()
+        cov.report(show_missing=True)
+        cov.json_report(outfile='hull_coverage.json')
     sys.exit(rc)
 
 import cadquery as cq

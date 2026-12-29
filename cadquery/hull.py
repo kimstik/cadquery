@@ -1,7 +1,7 @@
 """Convex hull of line segments and circular arcs in the XY plane."""
 
 from dataclasses import dataclass
-from math import atan2, cos, degrees, hypot, pi, sin, sqrt, tau, ulp
+from math import atan2, cos, hypot, pi, sin, sqrt, tau, ulp
 from typing import Iterable, List, Tuple
 
 from OCP.Precision import Precision
@@ -20,6 +20,8 @@ class Point:
 
     def offset(self, r: float, angle: float) -> "Point":
 
+        if not r:
+            return self
         return Point(self.x + r * cos(angle), self.y + r * sin(angle))
 
 
@@ -56,11 +58,12 @@ def convert_and_validate(edges: Iterable[Edge]) -> Tuple[List[Arc], List[Point]]
             curve = e._geomAdaptor()
             circle = curve.Circle()
             c = circle.Location()
-            if e.IsClosed():
+            first, last = curve.FirstParameter(), curve.LastParameter()
+            # A short arc can also have coincident vertices in OCCT.
+            if last - first >= tau:
                 a1, a2 = 0.0, tau
             else:
                 # Express the CCW span in world angles, independent of the local axes.
-                first, last = curve.FirstParameter(), curve.LastParameter()
                 axis = circle.Position()
                 x = axis.XDirection()
                 a1 = atan2(x.Y(), x.X()) + (
@@ -99,6 +102,16 @@ def arc_envelope(a: Arc) -> Envelope:
     return [(end, s) for end, s in spans if end > 0]
 
 
+def cut(t: float, lo: float, hi: float, tol: float) -> float:
+    """Clip a crossing to the interval, rounding to nearby endpoints."""
+
+    if t >= hi:
+        return hi
+    if t - lo <= tol:
+        return lo
+    return hi if hi - t <= tol else t
+
+
 def merge(left: Envelope, right: Envelope) -> Envelope:
     """Take the larger support on each interval of common normals."""
 
@@ -121,9 +134,8 @@ def merge(left: Envelope, right: Envelope) -> Envelope:
         d = hypot(dx, dy)
 
         # Rounding at an internal contact can create two spurious tangents.
-        error = min(
-            EPS, 4 * max(ulp(p.x), ulp(p.y), ulp(q.x), ulp(q.y), ulp(r1), ulp(r2))
-        )
+        scale = max(abs(p.x), abs(p.y), abs(q.x), abs(q.y), r1, r2)
+        error = min(EPS, 4 * ulp(scale))
         if d - abs(dr) <= error:
             add(hi, a if dr >= 0 else b)
         else:
@@ -135,25 +147,15 @@ def merge(left: Envelope, right: Envelope) -> Envelope:
             if start > stop:
                 start, stop, a, b = stop, start, b, a
 
-            # At a crossing the derivative of the support difference is +/-length.
-            # Snap a computed crossing to an endpoint only within coordinate roundoff.
-            tol = error / length
-            if lo < start < hi:
-                if start - lo <= tol:
-                    start = lo
-                elif hi - start <= tol:
-                    start = hi
-            if lo < stop < hi:
-                if stop - lo <= tol:
-                    stop = lo
-                elif hi - stop <= tol:
-                    stop = hi
-
+            # The support difference changes by at most d per radian.
+            tol = error / d
+            start = cut(start, lo, hi, tol)
+            stop = cut(stop, lo, hi, tol)
             if lo < start:
-                add(min(start, hi), a)
-            if max(lo, start) < min(hi, stop):
-                add(min(hi, stop), b)
-            if hi > stop:
+                add(start, a)
+            if start < stop:
+                add(stop, b)
+            if stop < hi:
                 add(hi, a)
 
         if l == hi:
@@ -169,12 +171,12 @@ def finalize_hull(hull: Envelope) -> Wire:
 
     edges: List[Edge] = []
 
-    def connect(q: Point):
+    def connect(p: Point, q: Point) -> Point:
         # Keep the last emitted endpoint if several short gaps accumulate.
-        nonlocal previous
-        if hypot(q.x - previous.x, q.y - previous.y) > EPS:
-            edges.append(Edge.makeLine((previous.x, previous.y), (q.x, q.y)))
-            previous = q
+        if hypot(q.x - p.x, q.y - p.y) <= EPS:
+            return p
+        edges.append(Edge.makeLine((p.x, p.y), (q.x, q.y)))
+        return q
 
     # Join the two parts of an arc crossing the angle seam.
     lo = 0.0
@@ -185,20 +187,19 @@ def finalize_hull(hull: Envelope) -> Wire:
     p, r = hull[0][1]
     first = previous = p.offset(r, lo)
     for hi, (c, r) in hull:
-        connect(c.offset(r, lo))
+        start = c.offset(r, lo)
+        previous = connect(previous, start)
         if r:
             # OCCT adds a full turn to very short arcs. Keep a resolvable chord.
             if hi - lo <= Precision.PConfusion_s():
-                connect(c.offset(r, hi))
+                previous = connect(previous, c.offset(r, hi))
             elif r * (hi - lo) > EPS:
-                edges.append(
-                    Edge.makeCircle(
-                        r, (c.x, c.y), angle1=degrees(lo), angle2=degrees(hi)
-                    )
-                )
+                if not edges:
+                    first = start
+                edges.append(Edge.makeCircle(r, (c.x, c.y)).trim(lo, hi))
                 previous = c.offset(r, hi)
         lo = hi
-    connect(first)
+    connect(previous, first)
 
     if not edges:
         raise ValueError("Hull could not be closed")
