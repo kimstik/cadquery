@@ -9,7 +9,9 @@ from cadquery.func import face
 
 
 def area(edges):
-    f = cq.Face.makeFromWires(hull.find_hull(edges))
+    w = hull.find_hull(edges)
+    assert w.IsClosed() and w.isValid()
+    f = cq.Face.makeFromWires(w)
     assert f.isValid()
     return f.Area()
 
@@ -64,6 +66,29 @@ def test_collinear():
             assert cq.Face.makeFromWires(h).Area() == pytest.approx(expected)
 
 
+def test_short_arc():
+    # The middle circle contributes a tiny arc, not an extra turn.
+    r = 50000
+    edges = [cq.Edge.makeCircle(r)] + [
+        cq.Edge.makeCircle(r, (x, 2.5e-5, 0)) for x in (-2 * r, 2 * r)
+    ]
+    w = hull.find_hull(edges)
+    assert w.IsClosed()
+    assert w.Length() == pytest.approx((8 + 2 * pi) * r)
+
+
+def test_tangent_after_translation():
+    edges = [
+        cq.Edge.makeCircle(2, (x, 0, 0), angle1=a, angle2=a + 180)
+        .rotate((0, 0, 0), (0, 0, 1), 37)
+        .translate((10000, -10000, 0))
+        for x, a in [(-1, 90), (1, 270)]
+    ]
+    w = hull.find_hull(edges)
+    assert w.IsClosed()
+    assert w.Length() == pytest.approx(4 + 4 * pi)
+
+
 def test_eq():
 
     p = hull.Point(0.0, 0.0)
@@ -87,6 +112,16 @@ def test_lines_only(y):
     assert area(edges) == pytest.approx(6.0)
 
 
+def test_short_segments():
+    # Successive gaps fit the vertex tolerance, their sum does not.
+    edges = [
+        cq.Edge.makeLine((-1, sign), p)
+        for sign in (-1, 1)
+        for p in [(1, sign * 1.2e-7), (1 + 2e-8, sign * 4e-8)]
+    ]
+    assert area(edges) == pytest.approx(2.0)
+
+
 def test_empty():
     with pytest.raises(ValueError):
         hull.find_hull([])
@@ -104,8 +139,12 @@ def test_empty():
             [cq.Edge.makeCircle(2), cq.Edge.makeLine((-1, 4), (4, -2))],
             cq.Edge.makeCircle(1, (2, -1, 0)),
         ),
+        (
+            [cq.Edge.makeCircle(1, (0, 1, 0)), cq.Edge.makeCircle(2, (4, 2, 0))],
+            cq.Edge.makeCircle(1, (4, 1, 0)),
+        ),
     ],
-    ids=["interior", "shared tangents"],
+    ids=["interior", "shared tangents", "same contact"],
 )
 def test_arc_inside_hull(outer, arc):
     expected = area(outer)

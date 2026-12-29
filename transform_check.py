@@ -181,8 +181,12 @@ variants = [
     (0, .01, 0, False), (37, 100, 0, False), (37, 1, 10000, False),
     (0, 1, 1000000, False), (37, 1, 1000000, False), (37, .01, 10000, False),
 ]
+if __name__ == '__main__':
+    sources = models()
+else:
+    sources = []
 rows = []
-for name, build, area, perimeter in models():
+for name, build, area, perimeter in sources:
     for angle, scale, shift, flip in variants:
         row = dict(name=name, variant=[angle, scale, shift, flip], expected=[area, perimeter])
         rows.append(row)
@@ -224,4 +228,5 @@ print('families', Counter(r['name'] for r in rows if 'new' in r and r['new']['st
 print('variants', Counter(tuple(r['variant']) for r in rows if 'new' in r and r['new']['status'] != 'ok'))
 
 
-assert len(rows)==390 and all(r.get('new',{}).get('status')=='ok' and r.get('sketch','ok')=='ok' for r in rows)
+if __name__ == '__main__':
+    assert len(rows)==390 and all(r.get('new',{}).get('status')=='ok' and r.get('sketch','ok')=='ok' for r in rows)

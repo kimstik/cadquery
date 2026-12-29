@@ -50,9 +50,17 @@ jobs:
         run: |
           trap 'mv -f hull_results.json finite.json' EXIT
           python finite_check.py
+      - name: Contact stress
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: python stress_check.py
       - name: Timings
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: python verify.py speed | tee timings.txt
+      - name: Type check hull module
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          python -m pip install --disable-pip-version-check mypy
+          python -m mypy --follow-imports=silent --ignore-missing-imports cadquery/hull.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
