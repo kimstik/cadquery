@@ -243,3 +243,37 @@ for label in ('new', 'old'):
 print('pairs', Counter((r['old']['status'], r['new']['status']) for r in rows if 'old' in r))
 print('families', Counter(r['name'] for r in rows if 'new' in r and r['new']['status'] != 'ok'))
 print('variants', Counter(tuple(r['variant']) for r in rows if 'new' in r and r['new']['status'] != 'ok'))
+
+# Controls for the previous failures. Power-of-two scaling should retain
+# the same floating point contact angles at smaller absolute offsets.
+for dy in (0, sin(tau), -5e-8):
+    edges = [line((1, 0), (0, 1)), line((0, -1), (1, dy))]
+    for engine in (old, hull):
+        print('TRIANGLE', dy, engine.__name__, [e.isValid() for e in edges], compare(engine, edges, 1, 1, 2 + 2 * sqrt(2)), trace(engine, edges))
+    sketch = cq.Sketch().segment((1, 0), (0, 1)).segment((0, -1), (1, dy))
+    try:
+        f = sketch.hull(mode='r')._faces
+        print('PUBLIC', dy, f.isValid(), f.Area())
+    except Exception as exc:
+        print('PUBLIC', dy, repr(exc))
+
+for name, build, area, perimeter in models():
+    if name not in ('semi', 'inscribed', 'inscribed-trim'):
+        continue
+    for scale, shift in [(1, 0), (1, 1000000), (1 / 64, 15625), (.01, 10000)]:
+        edges = alter(build(), 37, scale, shift, False)
+        print('HALF', name, scale, shift, all(e.isValid() for e in edges), compare(hull, edges, scale, area, perimeter))
+        if name == 'semi':
+            continue
+        arcs, points = hull.convert_and_validate(edges)
+        end = hull.select_lowest(arcs, points)
+        print('CANDIDATES', name, scale, shift, [(type(e).__name__, hull.get_angle(end, e)[0]) for e in arcs + points])
+        print('STEPS', trace(hull, edges))
+        sketch = cq.Sketch()
+        for e in edges:
+            sketch.edge(e)
+        try:
+            f = sketch.hull(mode='r')._faces
+            print('PUBLIC', name, scale, shift, f.isValid(), f.Area() / scale ** 2)
+        except Exception as exc:
+            print('PUBLIC', name, scale, shift, repr(exc))
