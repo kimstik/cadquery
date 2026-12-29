@@ -83,6 +83,12 @@ def test_short_arc_with_coincident_vertices():
     assert area([arc, cq.Edge.makeLine((0, 1), (0, -1))]) == pytest.approx(3)
 
 
+def test_unresolvable_arc():
+    # A single arc shorter than the vertex tolerance cannot enclose a face.
+    with pytest.raises(ValueError):
+        hull.find_hull([cq.Edge.makeCircle(1, angle1=0, angle2=0.000003)])
+
+
 def test_short_arc_after_translation():
     # Rounding puts the two ends of the middle arc on the same vertex.
     edges = [
@@ -167,8 +173,13 @@ def test_empty():
             [cq.Edge.makeCircle(1, (0, 1, 0)), cq.Edge.makeCircle(2, (4, 2, 0))],
             cq.Edge.makeCircle(1, (4, 1, 0)),
         ),
+        # The middle disk is a 1:7 blend of the outer two.
+        (
+            [cq.Edge.makeCircle(3, (0.3, 0)), cq.Edge.makeCircle(1, (2.3002, 0))],
+            cq.Edge.makeCircle(1.25, (2.050175, 0)),
+        ),
     ],
-    ids=["interior", "shared tangents", "same contact"],
+    ids=["interior", "shared tangents", "same contact", "short common tangent"],
 )
 def test_arc_inside_hull(outer, arc):
     expected = area(outer)

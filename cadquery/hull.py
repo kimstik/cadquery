@@ -147,11 +147,13 @@ def merge(left: Envelope, right: Envelope) -> Envelope:
             if start > stop:
                 start, stop, a, b = stop, start, b, a
 
-            # Limit both the change of support (d per radian) and the
-            # displacement of either contact point (r per radian).
-            tol = error / max(d, r1, r2)
-            start = cut(start, lo, hi, tol)
-            stop = cut(stop, lo, hi, tol)
+            # At a crossing the support difference changes by length per radian.
+            # Bound both the support error and the contact displacement by EPS.
+            tol = min(error / length, EPS / max(d, r1, r2))
+            # A full turn has no endpoints to snap to.
+            if hi - lo < tau:
+                start = cut(start, lo, hi, tol)
+                stop = cut(stop, lo, hi, tol)
             if lo < start:
                 add(start, a)
             if start < stop:
