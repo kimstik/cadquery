@@ -43,7 +43,7 @@ def measure(edge):
         return p.x, p.y, q.x, q.y
     assert edge.geomType() == 'CIRCLE', edge.geomType()
     c, r = vec(edge.arcCenter()), edge.radius()
-    mid = phase(vec(edge.positionAt(0.5)) - c)
+    mid = phase(vec(edge.positionAt(sum(edge.bounds()) / 2, mode="parameter")) - c)
     w = edge.Length() / r
     return c.real, c.imag, r, degrees(mid - w / 2), degrees(w)
 
@@ -259,7 +259,7 @@ def inspect(specs, ref, length, area):
         return {'result': 'wrong-type', 'type': type(wire).__name__}
     if wire.wrapped.IsNull():
         return {'result': 'null'}
-    result = {}
+    result = {'found_L': wire.Length()}
     try:
         output = wire.Edges()
         result.update(closed=wire.IsClosed(), valid=wire.isValid(), count=len(output), traversed=len(list(wire)))
@@ -324,6 +324,11 @@ def main():
     tags = set()
     seen = set()
     planned = list(stress()) + list(cases())
+    for r in (1, 10, 100, 1000):
+        for delta in (0.01, 0.001, 0.0001, 0.00005, 0.00002, 0.00001, 0.000002):
+            pair = ((0, 0, r, 0, 180), (0, delta, r, 90, 180))
+            for specs in (pair, pair[::-1]):
+                planned.append(('axial', specs))
     print('Generated', len(planned), 'cases')
     for tag, specs in planned:
         if specs in seen:
@@ -334,6 +339,8 @@ def main():
         seen.add(specs)
         row = check(specs)
         kind = row['result']
+        if tag == 'axial':
+            print('AXIS', specs, kind, row.get('expected_A'))
         totals[kind] += 1
         groups.setdefault(tag, Counter())[kind] += 1
         rows.append(dict(row, tag=tag))
