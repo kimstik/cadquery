@@ -805,6 +805,30 @@ theorem tolerance {r₁ r₂ : F} (dp : 0 < d) (nn : 0 ≤ cost) :
     grind
   exact ⟨pos, bound d (by grind [greater]), bound r₁ (by grind [greater]), bound r₂ (by grind [greater])⟩
 
+-- No snapping on a full turn. Otherwise intersect the two error budgets.
+omit [DecidableLT F] in
+theorem tangent_tolerance {r₁ r₂ length : F} (full : Bool) (dp : 0 < d)
+    (rp : 0 ≤ r₁) (sp : 0 ≤ r₂) (lp : 0 < length) (nn : 0 ≤ cost) (en : 0 ≤ err) :
+    let tol := if full then 0 else lesser (err / length) (cost / greater (greater d r₁) r₂)
+    0 ≤ tol ∧ length*tol ≤ err ∧ d*tol ≤ cost ∧ r₁*tol ≤ cost ∧ r₂*tol ≤ cost := by
+  let cap := cost / greater (greater d r₁) r₂
+  let tol := if full then 0 else lesser (err / length) cap
+  have small : 0 ≤ err / length := by
+    apply (Field.IsOrdered.mul_le_mul_iff_of_pos_left lp).mp
+    grind
+  have lim : 0 ≤ cap ∧ d*cap ≤ cost ∧ r₁*cap ≤ cost ∧ r₂*cap ≤ cost := tolerance dp nn
+  have low : 0 ≤ tol := by unfold tol; cases full <;> grind [lesser]
+  have hi : tol ≤ cap := by unfold tol; cases full <;> grind [lesser]
+  have lin : tol ≤ err / length := by unfold tol; cases full <;> grind [lesser]
+  have h₁ := OrderedRing.mul_le_mul_of_nonneg_left lin (le_of_lt lp)
+  have h₂ := OrderedRing.mul_le_mul_of_nonneg_left hi (le_of_lt dp)
+  have h₃ := OrderedRing.mul_le_mul_of_nonneg_left hi rp
+  have h₄ := OrderedRing.mul_le_mul_of_nonneg_left hi sp
+  change 0 ≤ tol ∧ length*tol ≤ err ∧ d*tol ≤ cost ∧ r₁*tol ≤ cost ∧ r₂*tol ≤ cost
+  grind
+
+#print axioms tangent_tolerance
+
 -- Distance from the unsnapped, clipped contact, not from an out-of-cell root.
 omit [DecidableLT F] in
 theorem contact_displacement {n : F → Vec F} {r : F} (h : lo ≤ hi) (nn : 0 ≤ tol)
