@@ -1218,4 +1218,31 @@ theorem tangent_turn {a b g p : F} (an : 0 ≤ a) (ord : a ≤ b) (gn : 0 ≤ g)
   grind
 
 #print axioms tangent_turn
+
+-- For two sampled directions, testing both orders is independent of how the
+-- endpoints were joined. The parallel case is left to the plane of the arc.
+omit [DecidableLE F] [DecidableLT F] in
+theorem sampled_lens (a b : Vec F) (eps : F) (nn : 0 ≤ eps) :
+    let ab := a.x*b.y - a.y*b.x
+    let ba := b.x*a.y - b.y*a.x
+    (eps < ab ∧ ba < -eps) ∨ (eps < ba ∧ ab < -eps) ∨
+    (-eps ≤ ab ∧ ab ≤ eps ∧ -eps ≤ ba ∧ ba ≤ eps) := by
+  grind
+
+-- Model the circular shift by moving the i-element prefix to the back.
+def startAt {α : Type} (xs : List α) (i : Nat) := xs.drop i ++ xs.take i
+
+theorem start_at_pair {α : Type} (pre post : List α) (a b : α) :
+    startAt (pre ++ a :: b :: post) pre.length = a :: b :: (post ++ pre) := by
+  simp [startAt]
+
+theorem start_at_seam {α : Type} (mid : List α) (a b : α) :
+    startAt ((b :: mid) ++ [a]) (b :: mid).length = a :: b :: mid := by
+  unfold startAt
+  rw [List.drop_left, List.take_left]
+  rfl
+
+#print axioms sampled_lens
+#print axioms start_at_pair
+#print axioms start_at_seam
 end Hull
