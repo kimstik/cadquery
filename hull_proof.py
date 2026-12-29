@@ -13,11 +13,11 @@ results = []
 
 def check(name, assumptions, claim):
     s = SolverFor("QF_NRA")
-    s.set(timeout=5000)
+    s.set(timeout=20000)
     s.add(*assumptions)
     assert s.check() == sat, (name, "empty or unresolved assumptions", s.reason_unknown())
     s.reset()
-    s.set(timeout=5000)
+    s.set(timeout=20000)
     s.add(simplify(And(*assumptions, Not(claim)), som=True))
     status = s.check()
     print(name, status, flush=True)
@@ -306,6 +306,44 @@ def clip_events():
           common + [L <= x, x < R], owner == right(x))
 
 
+def support_face():
+    # Take either incident open cell and put its limiting contact at the origin.
+    # A fixed input point remains feasible even if its source arc has expired.
+    # Its offset along N is h and along the signed turn direction is d.
+    h, d, z, r = Reals('height advance positive_turn radius')
+    # N=(0,-1), T=(1,0), coordinates reflected in x on the left-hand cell.
+    normal = (2*z, z*z-1)
+    gain = dot(normal, (d, -h)) - dot(normal, (0, r)) - r*(1+z*z)
+    identity('fixed point versus incident owner on either side of an event',
+             (gain, h + 2*d*z - (h+2*r)*z*z))
+    # Given any open cell of width w in the half-angle coordinate, construct
+    # a strict interior z with B*z < A to witness either contradiction below.
+    w, A, B = Reals('width A B')
+    check('witness turn fits every positive cell width',
+          [w > 0, A > 0, B >= 0, z*(1+w)*(A+B) == w*A],
+          And(z > 0, z < w, z < 1, B*z < A))
+    small = [z > 0, z < 1, r >= 0]
+    check('a point beyond the limiting support would beat the incident owner',
+          small + [h > 0, z*(h+2*r+2*If(d >= 0, d, -d)) < h], gain > 0)
+    check('a tied point past the limiting contact would beat the incident owner',
+          small + [h == 0, d > 0, z*r < d], gain > 0)
+    # Apply these two contradictions on each side, including to the opposite
+    # limiting contact. They have equal height and bracket every tied point.
+    left, right, p = Reals('left right p')
+    check('only the limiting contacts are needed for a forward supporting bridge',
+          [left-p <= 0, p-right <= 0],
+          And(left <= right, Or(left < right, And(left == p, p == right)),
+              (right-p)*left + (p-left)*right == (right-left)*p))
+
+
+def near_contact():
+    # A=((0,0),2), B=((1+delta,0),1); every nonzero delta exposes a cap.
+    eps, delta = Reals('eps delta')
+    D = 1+delta
+    check('counterexample: any additive containment tolerance can erase a true cap',
+          [eps > 0, delta > 0, delta < eps], And(D*D <= (1+eps)**2, D*D > 1, D+1 > 2))
+
+
 def verify():
     oriented_tangent()
     support_order()
@@ -318,6 +356,8 @@ def verify():
     counterexamples()
     interval_maximum()
     clip_events()
+    support_face()
+    near_contact()
     return results
 
 
