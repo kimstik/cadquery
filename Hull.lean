@@ -1204,4 +1204,18 @@ theorem charge_count (pol : Policy F C) (lo : F) (xs : List (Node F C)) (k : Nat
       omega
 
 #print axioms charge_count
+
+-- Consecutive convex boundary edges with CCW sweeps a and b, corner turn g.
+-- A line has sweep zero. The two chords turn through g + (a+b)/2.
+-- OCCT uses tangents at 1/11 of each edge, so their turn is g + (10*a+b)/11.
+-- Work in scaled angles, with p a half turn. A strictly smaller first sweep
+-- also resolves two opposite chords, as on a lens with unequal arcs.
+omit [DecidableLE F] [DecidableLT F] in
+theorem tangent_turn {a b g p : F} (an : 0 ≤ a) (ord : a ≤ b) (gn : 0 ≤ g)
+    (convex : 2*g+a+b ≤ 2*p) (pos : 0 < 2*g+a+b) :
+    0 < 11*g+10*a+b ∧ 2*(11*g+10*a+b) ≤ 11*(2*g+a+b) ∧
+    11*g+10*a+b ≤ 11*p ∧ (11*g+10*a+b = 11*p ↔ a = b ∧ 2*g+a+b = 2*p) := by
+  grind
+
+#print axioms tangent_turn
 end Hull
