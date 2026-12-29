@@ -418,7 +418,26 @@ def merge_budget():
           [size > 1, size <= 2*M, Or(size == 2*count, size+1 == 2*count)], count <= M, "QF_LIA")
 
 
+def face_normal():
+    # A line has sweep zero. A tangent at fraction f of a CCW arc has
+    # direction (f-1/2)*sweep relative to its directed chord.
+    a, b, g, p, f = Reals('sweep1 sweep2 corner pi sample')
+    chords = g+(a+b)/2
+    turn = g+(1-f)*a+f*b
+    convex = [a >= 0, b >= 0, g >= 0, p > 0, chords > 0, chords <= p, f > 0, 2*f < 1]
+    identity('tangent vs chord turn', (2*(chords-turn),(1-2*f)*(b-a)))
+    check('minimum sweep first: positive turn up to the chord turn', convex+[a <= b],
+          And(turn > 0, turn <= chords, (turn == p) == And(chords == p, a == b)))
+    check('lens with shorter sweep first: positive normal', convex+[chords == p, a < b],
+          And(turn > 0, turn < p))
+    check('lens with longer sweep first: negative normal', convex+[chords == p, b < a],
+          And(turn > p, turn < 2*p))
+    check('equal sweep lens: parallel tangents for every sample', convex+[chords == p, a == b],
+          turn == p)
+
+
 def verify():
+    face_normal()
     oriented_tangent()
     support_order()
     contact_tie()
