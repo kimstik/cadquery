@@ -161,58 +161,117 @@ theorem emit_ok (sound : Sound v cmp lo hi) {a b : C} {A B : Source R C} (pos : 
       exact clip_ok pos (not_lt.mp plain) (fun t l r o => L t l r ((h t l r).1 o))
         (fun t l r u w => R' t l r ((h t l r).2 u w))
 
-def merge (cmp : Classify R C) (lo : R) (xs ys : List (Piece R C)) : List (Piece R C) :=
+structure Cell (R C : Type) where
+  l : R
+  r : R
+  a : C
+  b : C
+
+def overlaps (lo : R) (xs ys : List (Piece R C)) : List (Cell R C) :=
   match xs, ys with
   | x :: xt, y :: yt =>
     if x.stop < y.stop then
-      emit cmp lo x.stop x.contact y.contact ++ merge cmp x.stop xt (y :: yt)
+      ⟨lo, x.stop, x.contact, y.contact⟩ :: overlaps x.stop xt (y :: yt)
     else if y.stop < x.stop then
-      emit cmp lo y.stop x.contact y.contact ++ merge cmp y.stop (x :: xt) yt
+      ⟨lo, y.stop, x.contact, y.contact⟩ :: overlaps y.stop (x :: xt) yt
     else
-      emit cmp lo x.stop x.contact y.contact ++ merge cmp x.stop xt yt
+      ⟨lo, x.stop, x.contact, y.contact⟩ :: overlaps x.stop xt yt
   | _, _ => []
 termination_by xs.length + ys.length
 decreasing_by all_goals simp <;> omega
 
-theorem merge_ok (sound : Sound v cmp lo hi)
-    {A B : Source R C} {xs ys : List (Piece R C)}
-    (ha : Covers strict (Best v A) hi lo xs) (hb : Covers strict (Best v B) hi lo ys) :
-    Covers strict (Best v (union A B)) hi lo (merge cmp lo xs ys) := by
-  induction lo, xs, ys using merge.induct with
+abbrev Emit (R C : Type) := Cell R C → List (Piece R C)
+
+omit [DecidableLE R] in
+theorem sweep_ok {P Q W : R → C → Prop} {write : Emit R C} {xs ys : List (Piece R C)}
+    (ha : Covers strict P hi lo xs) (hb : Covers strict Q hi lo ys)
+    (localOk : ∀ z ∈ overlaps lo xs ys, Step strict z.l z.r →
+      (∀ t, z.l ≤ t → t ≤ z.r → P t z.a) → (∀ t, z.l ≤ t → t ≤ z.r → Q t z.b) →
+      Covers strict W z.r z.l (write z)) :
+    Covers strict W hi lo ((overlaps lo xs ys).flatMap write) := by
+  induction lo, xs, ys using overlaps.induct with
   | case1 lo x xt y yt xy ih =>
-    rw [merge, ite_eq_left xy]
+    rw [overlaps, ite_eq_left xy] at localOk ⊢
     cases ha with
     | cons lx ax tx =>
-      have rest := ih (sound.restrict lx.1 (le_refl _)) tx (hb.trim lx.1 xy)
+      have rest := ih tx (hb.trim lx.1 xy) (fun z hz => localOk z (.tail _ hz))
       cases hb with
       | cons _ by' _ =>
+        rw [List.flatMap_cons]
         apply Covers.append _ rest
-        exact emit_ok (sound.restrict (le_refl _) tx.bounds) lx ax (fun t l r => by' t l (le_trans r (le_of_lt xy)))
+        exact localOk _ (.head _) lx ax (fun t l r => by' t l (le_trans r (le_of_lt xy)))
   | case2 lo x xt y yt nxy yx ih =>
-    rw [merge, ite_eq_right nxy, ite_eq_left yx]
+    rw [overlaps, ite_eq_right nxy, ite_eq_left yx] at localOk ⊢
     cases hb with
     | cons ly by' ty =>
-      have rest := ih (sound.restrict ly.1 (le_refl _)) (ha.trim ly.1 yx) ty
+      have rest := ih (ha.trim ly.1 yx) ty (fun z hz => localOk z (.tail _ hz))
       cases ha with
       | cons _ ax _ =>
+        rw [List.flatMap_cons]
         apply Covers.append _ rest
-        exact emit_ok (sound.restrict (le_refl _) ty.bounds) ly (fun t l r => ax t l (le_trans r (le_of_lt yx))) by'
+        exact localOk _ (.head _) ly (fun t l r => ax t l (le_trans r (le_of_lt yx))) by'
   | case3 lo x xt y yt nxy nyx ih =>
-    rw [merge, ite_eq_right nxy, ite_eq_right nyx]
+    rw [overlaps, ite_eq_right nxy, ite_eq_right nyx] at localOk ⊢
     have eq := eq_of_not_lt_of_not_gt nxy nyx
     cases ha with
     | cons lx ax tx =>
       cases hb with
       | cons _ by' ty =>
         rw [← eq] at by' ty
-        exact (emit_ok (sound.restrict (le_refl _) tx.bounds) lx ax by').append (ih (sound.restrict lx.1 (le_refl _)) tx ty)
+        rw [List.flatMap_cons]
+        exact (localOk _ (.head _) lx ax by').append (ih tx ty (fun z hz => localOk z (.tail _ hz)))
   | case4 lo xs ys empty =>
     cases ha with
-    | nil => rw [merge]; exact .nil; exact empty
+    | nil => rw [overlaps]; exact .nil; exact empty
     | @cons _ x xt _ _ _ =>
       cases hb with
-      | nil => rw [merge]; exact .nil; exact empty
+      | nil => rw [overlaps]; exact .nil; exact empty
       | @cons _ y yt _ _ _ => exact (empty x xt y yt rfl rfl).elim
+
+omit [DecidableLE R] [IsLinearOrder R] [LawfulOrderLT R] [LE R] in
+theorem overlaps_in {xs ys : List (Piece R C)} {z : Cell R C} {P : R → Prop}
+    (h : z ∈ overlaps lo xs ys) (l : P lo) (left : ∀ x ∈ xs, P x.stop) (right : ∀ y ∈ ys, P y.stop) :
+    P z.l ∧ P z.r := by
+  induction lo, xs, ys using overlaps.induct with
+  | case1 lo x xt y yt xy ih =>
+    rw [overlaps, ite_eq_left xy, List.mem_cons] at h
+    rcases h with rfl | h
+    · exact ⟨l, left x (.head _)⟩
+    · exact ih h (left x (.head _)) (fun a ha => left a (.tail _ ha)) right
+  | case2 lo x xt y yt nxy yx ih =>
+    rw [overlaps, ite_eq_right nxy, ite_eq_left yx, List.mem_cons] at h
+    rcases h with rfl | h
+    · exact ⟨l, right y (.head _)⟩
+    · exact ih h (right y (.head _)) left (fun a ha => right a (.tail _ ha))
+  | case3 lo x xt y yt nxy nyx ih =>
+    rw [overlaps, ite_eq_right nxy, ite_eq_right nyx, List.mem_cons] at h
+    rcases h with rfl | h
+    · exact ⟨l, left x (.head _)⟩
+    · exact ih h (left x (.head _)) (fun a ha => left a (.tail _ ha)) (fun a ha => right a (.tail _ ha))
+  | case4 lo xs ys empty => rw [overlaps] at h; contradiction; exact empty
+
+omit [DecidableLE R] [DecidableLT R] [LawfulOrderLT R] in
+theorem Covers.stops {xs : List (Piece R C)} {Q : R → C → Prop} (h : Covers strict Q hi lo xs) :
+    ∀ x ∈ xs, lo ≤ x.stop ∧ x.stop ≤ hi := by
+  induction h with
+  | nil => simp
+  | cons step _ tail ih =>
+    intro x hx
+    rcases List.mem_cons.mp hx with rfl | h
+    · exact ⟨step.1, tail.bounds⟩
+    · exact ⟨le_trans step.1 (ih x h).1, (ih x h).2⟩
+
+def merge (cmp : Classify R C) (lo : R) (xs ys : List (Piece R C)) : List (Piece R C) :=
+  (overlaps lo xs ys).flatMap fun z => emit cmp z.l z.r z.a z.b
+
+theorem merge_ok (sound : Sound v cmp lo hi)
+    {A B : Source R C} {xs ys : List (Piece R C)}
+    (ha : Covers strict (Best v A) hi lo xs) (hb : Covers strict (Best v B) hi lo ys) :
+    Covers strict (Best v (union A B)) hi lo (merge cmp lo xs ys) := by
+  apply sweep_ok ha hb
+  intro z hz
+  have bounds := overlaps_in (P := fun t => lo ≤ t ∧ t ≤ hi) hz ⟨le_refl _, ha.bounds⟩ ha.stops hb.stops
+  exact emit_ok (sound.restrict bounds.1.1 bounds.2.2)
 
 variable [DecidableEq C]
 
@@ -580,4 +639,545 @@ theorem exact_hull {classify : Classify F (Disc F)} (turn : Turn n u w) (exactCm
 #print axioms chord_sign
 #print axioms exact_sound
 end Geometry
+end Hull
+namespace Hull
+open Std Lean.Grind
+variable {F C : Type} [Field F] [LE F] [LT F] [IsLinearOrder F] [LawfulOrderLT F] [OrderedRing F]
+variable [DecidableLE F] [DecidableLT F]
+
+-- Test the upper endpoint first, even if the two snapping bands overlap.
+def cut (t lo hi tol : F) :=
+  if hi ≤ t then hi else if t - lo ≤ tol then lo else if hi - t ≤ tol then hi else t
+
+omit [DecidableLT F] in
+theorem cut_bounds {lo hi tol : F} (h : lo ≤ hi) (p : 0 ≤ tol) (t : F) :
+    lo ≤ cut t lo hi tol ∧ cut t lo hi tol ≤ hi := by grind [cut]
+
+omit [DecidableLT F] in
+theorem cut_mono {lo hi tol s e : F} (h : lo ≤ hi) (p : 0 ≤ tol) (ord : s ≤ e) :
+    cut s lo hi tol ≤ cut e lo hi tol := by grind [cut]
+
+omit [DecidableLT F] in
+theorem cut_displacement {lo hi tol : F} (h : lo ≤ hi) (p : 0 ≤ tol) (t : F) :
+    let x := greater lo (lesser t hi)
+    x - tol ≤ cut t lo hi tol ∧ cut t lo hi tol ≤ x + tol := by grind [cut, lesser, greater]
+
+-- A clamped root outside the overlap can only introduce an empty cell on that side.
+omit [DecidableLT F] in
+theorem cut_left {lo hi tol s t : F} (p : 0 ≤ tol) (active : lo < cut s lo hi tol)
+    (ht : t ≤ cut s lo hi tol) : t - s ≤ tol := by grind [cut]
+
+omit [DecidableLT F] in
+theorem cut_right {lo hi tol s t : F} (p : 0 ≤ tol) (active : cut s lo hi tol < hi)
+    (ht : cut s lo hi tol ≤ t) : s - t ≤ tol := by grind [cut]
+
+def snapped (lo hi s e tol : F) (a b : C) :=
+  let x := cut s lo hi tol
+  let y := cut e lo hi tol
+  (if lo < x then [Piece.mk x a] else []) ++
+  (if x < y then [Piece.mk y b] else []) ++
+  (if y < hi then [Piece.mk hi a] else [])
+
+variable {lo hi s e tol : F} {a b : C}
+
+theorem snapped_ok {Q : F → C → Prop} (h : lo ≤ hi) (p : 0 ≤ tol) (ord : s ≤ e)
+    (outer : ∀ t, lo ≤ t → t ≤ hi → t - s ≤ tol ∨ e - t ≤ tol → Q t a)
+    (inner : ∀ t, lo ≤ t → t ≤ hi → s - t ≤ tol → t - e ≤ tol → Q t b) :
+    Covers True Q hi lo (snapped lo hi s e tol a b) := by
+  have x := cut_bounds h p s
+  have y := cut_bounds h p e
+  have xy := cut_mono h p ord
+  unfold snapped
+  dsimp only
+  apply Covers.append (mid := cut e lo hi tol)
+  · apply Covers.append (mid := cut s lo hi tol)
+    · split
+      next hx =>
+        exact .cons ⟨x.1, fun _ => hx⟩ (fun t l r => outer t l (le_trans r x.2) (.inl (cut_left p hx r))) .nil
+      next hx => rw [← le_antisymm x.1 (not_lt.mp hx)]; exact .nil
+    · split
+      next hxy =>
+        refine .cons ⟨xy, fun _ => hxy⟩ (fun t l r => inner t (le_trans x.1 l) (le_trans r y.2) ?_ ?_) .nil
+        · exact cut_right p (lt_of_lt_of_le hxy y.2) l
+        · exact cut_left p (lt_of_le_of_lt x.1 hxy) r
+      next hxy => rw [le_antisymm xy (not_lt.mp hxy)]; exact .nil
+  · split
+    next hy =>
+      exact .cons ⟨y.2, fun _ => hy⟩ (fun t l r => outer t (le_trans y.1 l) r (.inr (cut_right p hy l))) .nil
+    next hy => rw [le_antisymm y.2 (not_lt.mp hy)]; exact .nil
+
+-- Reduction keeps a real input contact whose support is within a one-sided error budget.
+def Near (v : F → C → F) (A : Source F C) (err t : F) (c : C) : Prop :=
+  A t c ∧ ∀ d, A t d → v t d ≤ v t c + err
+
+variable {v : F → C → F} {A B : Source F C} {err cost d : F}
+
+omit [DecidableLE F] [DecidableLT F] in
+theorem near_left {t : F} (ha : Near v A err t a) (hb : Near v B err t b)
+    (nn : 0 ≤ cost) (ord : v t b ≤ v t a + cost) : Near v (union A B) (err + cost) t a := by
+  refine ⟨.inl ha.1, ?_⟩
+  rintro c (hc | hc)
+  · have := ha.2 c hc; grind
+  · have := hb.2 c hc; grind
+
+omit [DecidableLE F] [DecidableLT F] in
+theorem near_right {t : F} (ha : Near v A err t a) (hb : Near v B err t b)
+    (nn : 0 ≤ cost) (ord : v t a ≤ v t b + cost) : Near v (union A B) (err + cost) t b := by
+  refine ⟨.inr hb.1, ?_⟩
+  rintro c (hc | hc)
+  · have := ha.2 c hc; grind
+  · have := hb.2 c hc; grind
+
+-- Lipschitz estimate for the support difference, based at an exact crossing.
+def AtRoot (v : F → C → F) (a b : C) (d x : F) := ∀ t δ, 0 ≤ δ → t - x ≤ δ → x - t ≤ δ →
+    v t a ≤ v t b + d*δ ∧ v t b ≤ v t a + d*δ
+
+omit [DecidableLE F] [DecidableLT F] in
+theorem at_root {n : F → Vec F} {p q : Disc F} {x : F} (pos : 0 ≤ d)
+    (dist : d*d = (q.c.x-p.c.x)*(q.c.x-p.c.x) + (q.c.y-p.c.y)*(q.c.y-p.c.y))
+    (chord : ∀ t δ, 0 ≤ δ → t - x ≤ δ → x - t ≤ δ →
+      ((n t).x-(n x).x)*((n t).x-(n x).x) + ((n t).y-(n x).y)*((n t).y-(n x).y) ≤ δ*δ)
+    (hit : support n x p = support n x q) : AtRoot (support n) p q d x := by
+  intro t δ nn lt rt
+  let a := q.c.x-p.c.x
+  let b := q.c.y-p.c.y
+  let u := (n t).x-(n x).x
+  let w := (n t).y-(n x).y
+  have chord' := chord t δ nn lt rt
+  have bd := OrderedRing.mul_le_mul_of_nonneg_left chord' (square_nonneg d)
+  have perp := square_nonneg (a*w-b*u)
+  have proj : (a*u+b*w)*(a*u+b*w) + (a*w-b*u)*(a*w-b*u) = d*d*(u*u+w*w) := by grind
+  have eq : d*d*(δ*δ) = (d*δ)*(d*δ) := by grind
+  have proj' : (a*u+b*w)*(a*u+b*w) ≤ (d*δ)*(d*δ) := by grind
+  have pos' := OrderedRing.mul_nonneg pos nn
+  have upper := square_bound proj' pos'
+  have lower := square_bound (x := -(a*u+b*w)) (by grind) pos'
+  have diff : support n t q - support n t p = a*u+b*w := by unfold support at *; grind
+  grind
+
+omit [DecidableLE F] [DecidableLT F] in
+theorem approx_containment {x y a b r : F} (unit : x*x+y*y=1) (pos : 0 ≤ d) (dist : d*d=a*a+b*b) :
+    (d-r ≤ cost → a*x+b*y ≤ r+cost) ∧ (d+r ≤ cost → r ≤ a*x+b*y+cost) := by
+  have h := (projection_bound (a := a) (b := b) unit (le_of_eq dist.symm)).1 pos
+  have h' := (projection_bound (a := -a) (b := -b) (r := d) unit (by grind)).1 pos
+  have eq : -a*x + -b*y = -(a*x+b*y) := by grind
+  grind
+
+-- s and e are ordered after the seam swap; a and b are the outer and inner contacts.
+structure Window (v : F → C → F) (a b : C) (lo hi s e d : F) : Prop where
+  ord : s ≤ e
+  pos : 0 < d
+  outer : ∀ t, lo ≤ t → t ≤ hi → t ≤ s ∨ e ≤ t → v t b ≤ v t a
+  inner : ∀ t, lo ≤ t → t ≤ hi → s ≤ t → t ≤ e → v t a ≤ v t b
+  atStart : AtRoot v a b d s
+  atStop : AtRoot v a b d e
+
+omit [DecidableLE F] [DecidableLT F] in
+theorem Window.loss {s e : F} (h : Window v a b lo hi s e d) (n : 0 ≤ tol) (bd : d*tol ≤ cost)
+    (t : F) (l : lo ≤ t) (r : t ≤ hi) :
+    (t - s ≤ tol ∨ e - t ≤ tol → v t b ≤ v t a + cost) ∧
+    (s - t ≤ tol → t - e ≤ tol → v t a ≤ v t b + cost) := by
+  have nn := OrderedRing.mul_nonneg (le_of_lt h.pos) n
+  have hs := h.atStart t _ n
+  have he := h.atStop t _ n
+  have i := h.inner t l r
+  have o := h.outer t l r
+  grind
+
+theorem snapped_loss {Q : F → C → Prop} (h : Window v a b lo hi s e d) (n : 0 ≤ tol)
+    (bd : d*tol ≤ cost) (le : lo ≤ hi)
+    (left : ∀ t, lo ≤ t → t ≤ hi → v t b ≤ v t a + cost → Q t a)
+    (right : ∀ t, lo ≤ t → t ≤ hi → v t a ≤ v t b + cost → Q t b) :
+    Covers True Q hi lo (snapped lo hi s e tol a b) :=
+  snapped_ok le n h.ord (fun t l r o => left t l r ((h.loss n bd t l r).1 o))
+    (fun t l r u w => right t l r ((h.loss n bd t l r).2 u w))
+
+omit [DecidableLT F] in
+theorem tolerance {r₁ r₂ : F} (dp : 0 < d) (nn : 0 ≤ cost) :
+    let tol := cost / greater (greater d r₁) r₂
+    0 ≤ tol ∧ d*tol ≤ cost ∧ r₁*tol ≤ cost ∧ r₂*tol ≤ cost := by
+  let m := greater (greater d r₁) r₂
+  have hm : 0 < m := by grind [greater]
+  have eq : m*(cost/m) = cost := by grind
+  have pos : 0 ≤ cost/m := by apply (Field.IsOrdered.mul_le_mul_iff_of_pos_left hm).mp; grind
+  have bound (r : F) (h : r ≤ m) : r*(cost/m) ≤ cost := by
+    have := OrderedRing.mul_le_mul_of_nonneg_right h pos
+    grind
+  exact ⟨pos, bound d (by grind [greater]), bound r₁ (by grind [greater]), bound r₂ (by grind [greater])⟩
+
+-- Distance from the unsnapped, clipped contact, not from an out-of-cell root.
+omit [DecidableLT F] in
+theorem contact_displacement {n : F → Vec F} {r : F} (h : lo ≤ hi) (nn : 0 ≤ tol)
+    (rp : 0 ≤ r) (bound : r*tol ≤ cost)
+    (chord : ∀ x t δ, 0 ≤ δ → t - x ≤ δ → x - t ≤ δ →
+      ((n t).x-(n x).x)*((n t).x-(n x).x) + ((n t).y-(n x).y)*((n t).y-(n x).y) ≤ δ*δ) (t : F) :
+    let x := greater lo (lesser t hi)
+    let y := cut t lo hi tol
+    let dx := r*((n y).x-(n x).x)
+    let dy := r*((n y).y-(n x).y)
+    dx*dx + dy*dy ≤ cost*cost := by
+  have disp := cut_displacement h nn t
+  let x := greater lo (lesser t hi)
+  let y := cut t lo hi tol
+  have near := chord x y tol nn (by grind) (by grind)
+  have sq := OrderedRing.mul_le_mul_of_nonneg_left near (square_nonneg r)
+  have nonneg := OrderedRing.mul_nonneg rp nn
+  have h1 := OrderedRing.mul_le_mul_of_nonneg_left bound nonneg
+  have h2 := OrderedRing.mul_le_mul_of_nonneg_right bound (le_trans nonneg bound)
+  have eq : r*r*(tol*tol) = r*tol*(r*tol) := by grind
+  let u := (n y).x-(n x).x
+  let w := (n y).y-(n x).y
+  have eq2 : r*u*(r*u) + r*w*(r*w) = r*r*(u*u+w*w) := by grind
+  dsimp only
+  grind
+
+#print axioms tolerance
+#print axioms contact_displacement
+
+-- Each comparison has its own error and center distance, independent of the input order.
+structure Policy (F C : Type) where
+  cmp : Classify F C
+  cost : C → C → F
+  dist : C → C → F
+  tol : C → C → F
+
+def Policy.Valid (pol : Policy F C) (v : F → C → F) (z : Cell F C) :=
+  let c := pol.cost z.a z.b
+  let d := pol.dist z.a z.b
+  0 ≤ c ∧ match pol.cmp z.a z.b with
+  | .first => ∀ t, z.l ≤ t → t ≤ z.r → v t z.b ≤ v t z.a + c
+  | .second => ∀ t, z.l ≤ t → t ≤ z.r → v t z.a ≤ v t z.b + c
+  | .roots x y => 0 ≤ pol.tol z.a z.b ∧ d*pol.tol z.a z.b ≤ c ∧
+      if y < x then Window v z.b z.a z.l z.r y x d else Window v z.a z.b z.l z.r x y d
+
+def write (pol : Policy F C) (z : Cell F C) : List (Piece F C) :=
+  match pol.cmp z.a z.b with
+  | .first => [⟨z.r, z.a⟩]
+  | .second => [⟨z.r, z.b⟩]
+  | .roots x y =>
+    let tol := pol.tol z.a z.b
+    if y < x then snapped z.l z.r y x tol z.b z.a else snapped z.l z.r x y tol z.a z.b
+
+variable {pol : Policy F C} {strict : Prop}
+
+omit [DecidableLE F] [DecidableLT F] in
+theorem relax {t : F} (h : Near v A err t a) (le : err ≤ cost) : Near v A cost t a := by
+  refine ⟨h.1, fun c hc => ?_⟩
+  have := h.2 c hc; grind
+
+omit [DecidableLE F] [DecidableLT F] [OrderedRing F] [LawfulOrderLT F] [IsLinearOrder F] [Field F] in
+theorem Covers.weaken {Q : F → C → Prop} {xs : List (Piece F C)} (h : Covers True Q hi lo xs) :
+    Covers strict Q hi lo xs := by
+  induction h with
+  | nil => exact .nil
+  | cons step ok _ ih => exact .cons ⟨step.1, fun _ => step.2 trivial⟩ ok ih
+
+theorem write_loss {z : Cell F C} (hv : pol.Valid v z) (le : pol.cost z.a z.b ≤ cost)
+    (pos : Step strict z.l z.r)
+    (ha : ∀ t, z.l ≤ t → t ≤ z.r → Near v A err t z.a) (hb : ∀ t, z.l ≤ t → t ≤ z.r → Near v B err t z.b) :
+    Covers strict (Near v (union A B) (err + cost)) z.r z.l (write pol z) := by
+  have nn := hv.1
+  have h := hv.2
+  have L := fun t l r ord => relax (near_left (ha t l r) (hb t l r) nn ord) (cost := err + cost) (by grind)
+  have R' := fun t l r ord => relax (near_right (ha t l r) (hb t l r) nn ord) (cost := err + cost) (by grind)
+  unfold write
+  cases hc : pol.cmp z.a z.b with
+  | first =>
+    simp only [hc] at h
+    exact .cons pos (fun t l r => L t l r (h t l r)) .nil
+  | second =>
+    simp only [hc] at h
+    exact .cons pos (fun t l r => R' t l r (h t l r)) .nil
+  | roots x y =>
+    simp only
+    suffices cov : Covers True (Near v (union A B) (err + cost)) z.r z.l (write pol z) by
+      unfold write at cov
+      simp only [hc] at cov
+      exact cov.weaken
+    unfold write
+    simp only [hc]
+    split
+    next wrap =>
+      simp only [hc, ite_eq_left wrap] at h
+      exact snapped_loss h.2.2 h.1 h.2.1 pos.1 R' L
+    next plain =>
+      simp only [hc, ite_eq_right plain] at h
+      exact snapped_loss h.2.2 h.1 h.2.1 pos.1 L R'
+
+-- Zero is the budget of an unpaired tail. Every overlap at this level is charged at most once.
+def peak (pol : Policy F C) (zs : List (Cell F C)) :=
+  zs.foldr (fun z m => greater (pol.cost z.a z.b) m) 0
+
+def level (pol : Policy F C) (lo : F) : List (Node F C) → F
+  | x :: y :: rest => greater (peak pol (overlaps lo x.pieces y.pieces)) (level pol lo rest)
+  | _ => 0
+
+omit [DecidableLT F] in
+theorem peak_le {zs : List (Cell F C)} (h : peak pol zs ≤ cost) :
+    ∀ z ∈ zs, pol.cost z.a z.b ≤ cost := by
+  induction zs with
+  | nil => simp
+  | cons z zs ih =>
+    rw [peak, List.foldr_cons] at h
+    intro x hx
+    rcases List.mem_cons.mp hx with rfl | hmem
+    · grind [greater]
+    · apply ih _ _ hmem
+      unfold peak; grind [greater]
+
+theorem level_nn (pol : Policy F C) (lo : F) (xs : List (Node F C)) : 0 ≤ level pol lo xs := by
+  induction xs using pair.induct with
+  | case1 a b rest ih => rw [level]; grind [greater]
+  | case2 xs h => rw [level]; exact le_refl _; exact h
+
+variable [DecidableEq C]
+
+def combine (pol : Policy F C) (lo : F) (x y : Node F C) : Node F C :=
+  ⟨union x.src y.src, coalesce ((overlaps lo x.pieces y.pieces).flatMap (write pol))⟩
+
+def Accurate (strict : Prop) (v : F → C → F) (lo hi err : F) (xs : List (Node F C)) : Prop :=
+  ∀ x ∈ xs, Covers strict (Near v x.src err) hi lo x.pieces
+
+omit [DecidableEq C] [DecidableLE F] [DecidableLT F] [OrderedRing F] [LawfulOrderLT F] [IsLinearOrder F] in
+theorem acc_cons {x : Node F C} {xs : List (Node F C)} :
+    Accurate strict v lo hi err (x :: xs) ↔
+    Covers strict (Near v x.src err) hi lo x.pieces ∧ Accurate strict v lo hi err xs := by simp [Accurate]
+
+def levelOK (pol : Policy F C) (v : F → C → F) (lo : F) : List (Node F C) → Prop
+  | x :: y :: rest => (∀ z ∈ overlaps lo x.pieces y.pieces, pol.Valid v z) ∧ levelOK pol v lo rest
+  | _ => True
+
+theorem level_loss {xs : List (Node F C)} (h : Accurate strict v lo hi err xs)
+    (ok : levelOK pol v lo xs) (le : level pol lo xs ≤ cost) :
+    Accurate strict v lo hi (err + cost) (pair (combine pol lo) xs) := by
+  induction xs using pair.induct with
+  | case1 a b rest ih =>
+    rw [acc_cons, acc_cons] at h
+    rw [levelOK] at ok
+    rw [level] at le
+    rw [pair, acc_cons]
+    have peakBound : peak pol (overlaps lo a.pieces b.pieces) ≤ cost := by grind [greater]
+    refine ⟨coalesce_ok (sweep_ok h.1 h.2.1 ?_), ih h.2.2 ok.2 (by grind [greater])⟩
+    exact fun z hz => write_loss (ok.1 z hz) (peak_le peakBound z hz)
+  | case2 xs small =>
+    have nn := le_trans (level_nn pol lo xs) le
+    rw [pair]
+    · exact fun x hx => (h x hx).map (fun _ _ near => relax near (by grind))
+    · exact small
+
+-- Geometric premises for one actual comparison. No assumption about the winning contact.
+def Chord (n : F → Vec F) : Prop := ∀ x t δ, 0 ≤ δ → t - x ≤ δ → x - t ≤ δ →
+  ((n t).x-(n x).x)*((n t).x-(n x).x) + ((n t).y-(n x).y)*((n t).y-(n x).y) ≤ δ*δ
+
+def Geometry (n : F → Vec F) (u w : F) (pol : Policy F (Disc F)) (z : Cell F (Disc F)) :=
+  let a := z.b.c.x - z.a.c.x
+  let b := z.b.c.y - z.a.c.y
+  let r := z.a.r - z.b.r
+  let d := pol.dist z.a z.b
+  let c := pol.cost z.a z.b
+  u ≤ z.l ∧ z.r ≤ w ∧ 0 ≤ c ∧ 0 ≤ d ∧ d*d = a*a+b*b ∧
+    match pol.cmp z.a z.b with
+    | .first => d-r ≤ c
+    | .second => d+r ≤ c
+    | .roots s e => 0 ≤ pol.tol z.a z.b ∧ d*pol.tol z.a z.b ≤ c ∧ u ≤ s ∧ s ≤ w ∧ u ≤ e ∧ e ≤ w ∧ ∃ k, Tangents a b r (d*d) k (n s) (n e)
+
+omit [DecidableLE F] [DecidableLT F] in
+theorem endpoints {a b r k : F} {x y : Vec F} (h : Tangents a b r d k x y) :
+    a*x.x+b*x.y=r ∧ a*y.x+b*y.y=r := by
+  obtain ⟨dist, dpos, kpos, sx, sy, ex, ey⟩ := h
+  have : d*(a*x.x+b*x.y) = d*r := by grind
+  have : d*(a*y.x+b*y.y) = d*r := by grind
+  grind
+
+omit [DecidableLE F] in
+theorem geometry_valid {n : F → Vec F} {u w : F} {gp : Policy F (Disc F)} {z : Cell F (Disc F)}
+    (turn : Turn n u w) (chord : Chord n) (geo : Geometry n u w gp z) : gp.Valid (support n) z := by
+  obtain ⟨low, high, nn, nnD, dist, dec⟩ := geo
+  let p := z.a
+  let q := z.b
+  let a := q.c.x - p.c.x
+  let b := q.c.y - p.c.y
+  let r := p.r - q.r
+  let d := gp.dist p q
+  let c := gp.cost p q
+  have diff (t : F) : support n t q - support n t p = a*(n t).x + b*(n t).y - r := by unfold support; grind
+  refine ⟨nn, ?_⟩
+  cases hd : gp.cmp z.a z.b with
+  | first =>
+    simp only [hd] at dec
+    intro t l h
+    have unit := turn.unit t (le_trans low l) (le_trans h high)
+    have cmp := (approx_containment (r := r) (cost := c) unit nnD dist).1 dec
+    have := diff t
+    grind
+  | second =>
+    simp only [hd] at dec
+    intro t l h
+    have unit := turn.unit t (le_trans low l) (le_trans h high)
+    have cmp := (approx_containment (r := r) (cost := c) unit nnD dist).2 dec
+    have := diff t
+    grind
+  | roots s e =>
+    simp only [hd] at dec
+    obtain ⟨tn, tb, ls, sr, le, er, k, tg⟩ := dec
+    have pos : 0 < d := by have := tg.dpos; grind
+    have hits := endpoints tg
+    have hs : support n s p = support n s q := by have := diff s; grind
+    have he : support n e p = support n e q := by have := diff e; grind
+    have hs' := at_root nnD dist (chord s) hs
+    have he' := at_root nnD dist (chord e) he
+    have left (t : F) (ge : 0 ≤ side (n s) (n e) (n t)) : support n t q ≤ support n t p := by
+      have := (chord_sign tg (n t)).1 ge
+      have := diff t
+      grind
+    have right (t : F) (lt : side (n s) (n e) (n t) ≤ 0) : support n t p ≤ support n t q := by
+      have := (chord_sign tg (n t)).2 lt
+      have := diff t
+      grind
+    simp only
+    refine ⟨tn, tb, ?_⟩
+    split
+    next wrap =>
+      refine ⟨le_of_lt wrap, pos, ?_, ?_, fun t δ h x y => (he' t δ h x y).symm,
+        fun t δ h x y => (hs' t δ h x y).symm⟩
+      · intro t l h out
+        have ord := orientation turn le (le_of_lt wrap) sr (le_trans low l) (le_trans h high)
+        have := ord.1 out
+        apply right t
+        have eq : side (n s) (n e) (n t) = -side (n e) (n s) (n t) := by unfold side; grind
+        grind
+      · intro t l h w1 w2
+        have ord := orientation turn le (le_of_lt wrap) sr (le_trans low l) (le_trans h high)
+        have := ord.2 w1 w2
+        apply left t
+        have eq : side (n s) (n e) (n t) = -side (n e) (n s) (n t) := by unfold side; grind
+        grind
+    next plain =>
+      have ord := not_lt.mp plain
+      refine ⟨ord, pos, ?_, ?_, hs', he'⟩
+      · intro t l h out
+        exact left t ((orientation turn ls ord er (le_trans low l) (le_trans h high)).1 out)
+      · intro t l h w1 w2
+        exact right t ((orientation turn ls ord er (le_trans low l) (le_trans h high)).2 w1 w2)
+
+#print axioms geometry_valid
+
+-- The list records just one maximum per pairing round, not per pair or crossing.
+def charges (pol : Policy F C) (lo : F) (xs : List (Node F C)) : List F :=
+  match xs with
+  | x :: y :: rest => level pol lo xs :: charges pol lo (combine pol lo x y :: pair (combine pol lo) rest)
+  | _ => []
+termination_by xs.length
+decreasing_by have := pair_length (combine pol lo) rest; simp only [List.length_cons]; omega
+
+def calibrated (pol : Policy F C) (v : F → C → F) (lo : F) (xs : List (Node F C)) : Prop :=
+  match xs with
+  | x :: y :: rest => levelOK pol v lo xs ∧ calibrated pol v lo (combine pol lo x y :: pair (combine pol lo) rest)
+  | _ => True
+termination_by xs.length
+decreasing_by have := pair_length (combine pol lo) rest; simp only [List.length_cons]; omega
+
+omit [IsLinearOrder F] [LawfulOrderLT F] [OrderedRing F] in
+theorem combine_sources (xs : List (Node F C)) (t : F) (c : C) :
+    allSrc (pair (combine pol lo) xs) t c ↔ allSrc xs t c := by
+  induction xs using pair.induct with
+  | case1 a b rest ih =>
+    rw [pair]
+    simp [allSrc, combine, union, _root_.or_assoc] at ih ⊢
+    rw [ih]
+  | case2 xs small => rw [pair]; exact small
+
+theorem reduction_loss {xs : List (Node F C)} (h : Accurate strict v lo hi err xs)
+    (ok : calibrated pol v lo xs) (ne : xs ≠ []) : ∃ result,
+    reduce (combine pol lo) xs = some result ∧
+    Covers strict (Near v (allSrc xs) (err + (charges pol lo xs).sum)) hi lo result.pieces := by
+  induction xs using reduce.induct (combine pol lo) generalizing err with
+  | case1 => exact absurd rfl ne
+  | case2 a =>
+    refine ⟨a, by rw [reduce], (h a (.head _)).map ?_⟩
+    intro t c near
+    rw [charges]
+    · have eq : err + ([] : List F).sum = err := by simp only [List.sum_nil]; grind
+      rw [eq]
+      simpa [Near, allSrc] using near
+    · simp
+  | case3 a b rest ih =>
+    rw [calibrated] at ok
+    have hv := level_loss h ok.1 (le_refl _)
+    rw [pair] at hv
+    obtain ⟨result, out, cov⟩ := ih hv ok.2 (by simp)
+    refine ⟨result, by rw [reduce]; exact out, cov.map ?_⟩
+    intro t c near
+    have same := combine_sources (pol := pol) (lo := lo) (a :: b :: rest) t
+    rw [pair] at same
+    rw [charges, List.sum_cons]
+    refine ⟨(same c).mp near.1, ?_⟩
+    intro d hd
+    have := near.2 d ((same d).mpr hd)
+    grind
+
+theorem total_loss {xs : List (Node F C)} (h : Valid strict v lo hi xs)
+    (ok : calibrated pol v lo xs) (ne : xs ≠ []) (pos : lo < hi) (t : F) (l : lo ≤ t) (r : t ≤ hi) :
+    ∃ result c, reduce (combine pol lo) xs = some result ∧ lookup t result.pieces = some c ∧
+      allSrc xs t c ∧ ∀ d, allSrc xs t d → v t d ≤ v t c + (charges pol lo xs).sum := by
+  have initial : Accurate strict v lo hi 0 xs := by
+    intro a ha
+    apply (h a ha).map
+    intro u b best
+    refine ⟨best.1, fun c hc => ?_⟩
+    have := best.2 c hc
+    grind
+  obtain ⟨result, out, cover⟩ := reduction_loss initial ok ne
+  obtain ⟨c, got, near⟩ := lookup_ok cover pos t l r
+  refine ⟨result, c, out, got, near.1, fun d hd => ?_⟩
+  have := near.2 d hd
+  grind
+
+#print axioms cut_bounds
+#print axioms cut_mono
+#print axioms cut_displacement
+#print axioms snapped_ok
+#print axioms at_root
+#print axioms approx_containment
+#print axioms snapped_loss
+#print axioms write_loss
+#print axioms level_loss
+#print axioms reduction_loss
+#print axioms total_loss
+
+-- A sharper size bound: k rounds suffice exactly when there are at most 2^k inputs.
+theorem pair_count {α : Type} (op : α → α → α) (xs : List α) :
+    (pair op xs).length = (xs.length + 1) / 2 := by
+  induction xs using pair.induct with
+  | case1 a b rest ih => simp only [pair, List.length_cons]; omega
+  | case2 xs small =>
+    cases xs with
+    | nil => simp [pair]
+    | cons x xs => cases xs with
+      | nil => simp [pair]
+      | cons y ys => exact (small x y ys rfl).elim
+
+omit [IsLinearOrder F] [LawfulOrderLT F] [OrderedRing F] in
+theorem charge_count (pol : Policy F C) (lo : F) (xs : List (Node F C)) (k : Nat) :
+    (charges pol lo xs).length ≤ k ↔ xs.length ≤ 2^k := by
+  induction xs using reduce.induct (combine pol lo) generalizing k with
+  | case1 =>
+    rw [charges]
+    · simp
+    · simp
+  | case2 a =>
+    rw [charges]
+    · have := Nat.pow_le_pow_right (n := 2) (i := 0) (j := k) (by decide) (Nat.zero_le _)
+      simp at this
+      simp [this]
+    · simp
+  | case3 a b rest ih =>
+    rw [charges, List.length_cons]
+    cases k with
+    | zero => simp
+    | succ k =>
+      rw [Nat.succ_le_succ_iff, ih k, Nat.pow_succ, List.length_cons, pair_count, List.length_cons, List.length_cons]
+      omega
+
+#print axioms charge_count
 end Hull
