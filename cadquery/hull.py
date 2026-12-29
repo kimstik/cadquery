@@ -213,11 +213,15 @@ def finalize_hull(hull: Envelope) -> Wire:
     for edge in edges:
         data.Add(edge.wrapped)
 
-    # func.face infers the normal from tangents sampled 1/11 along each edge
-    # by OCCT. Start at a left turn, even when two arcs meet within tolerance.
+    # Match the parameter used by OCCT's FindEdgeTangent for func.face.
+    def tangent(edge: Edge):
+        start, end = edge.bounds()
+        return edge.tangentAt(start + (end - start) / 11, "parameter")
+
+    # Start at a left turn, even when two arcs meet within tolerance.
     for i, a in enumerate(edges):
         b = edges[(i + 1) % len(edges)]
-        if a.tangentAt(1 / 11).cross(b.tangentAt(1 / 11)).z > Precision.Angular_s():
+        if tangent(a).cross(tangent(b)).z > Precision.Angular_s():
             data.SetLast(i)
             break
 

@@ -89,12 +89,13 @@ def test_unresolvable_arc():
         hull.find_hull([cq.Edge.makeCircle(1, angle1=0, angle2=0.000003)])
 
 
-def test_short_arc_after_translation():
-    # Rounding puts the two ends of the middle arc on the same vertex.
+@pytest.mark.parametrize("x, y", [(-1.0000001e-6, 4000), (-1e-6, 1e6)])
+def test_short_arc_after_translation(x, y):
+    # Rounding can put the two ends of the middle arc on the same vertex.
     edges = [
-        cq.Edge.makeCircle(1, (0, 4000)),
-        cq.Edge.makeCircle(1, (0, 3990)),
-        cq.Edge.makeCircle(1, (-1.0000001e-6, 4010)),
+        cq.Edge.makeCircle(1, (0, y)),
+        cq.Edge.makeCircle(1, (0, y - 10)),
+        cq.Edge.makeCircle(1, (x, y + 10)),
     ]
     w = hull.find_hull(edges)
     assert w.IsClosed() and not any(e.IsClosed() for e in w.Edges())
