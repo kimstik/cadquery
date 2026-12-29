@@ -2,17 +2,17 @@
 
 Prediction: A=(0,r;r), B=(d,r;r), C=(d,r+h;r+h) with B before C
 in the entity list yields A->B->A, not A->C->A. B is contained in C.
-The exact model excludes tolerances except in the tangent-existence guard.
+Snapping uses exact reals with stated analytic hypotheses, not floating point.
 """
 
-from z3 import And, If, Not, Or, Reals, SolverFor, is_true, sat, simplify, unsat
+from z3 import And, If, Ints, Not, Or, Reals, SolverFor, is_true, sat, simplify, unsat
 
 
 results = []
 
 
-def check(name, assumptions, claim):
-    s = SolverFor("QF_NRA")
+def check(name, assumptions, claim, logic="QF_NRA"):
+    s = SolverFor(logic)
     s.set(timeout=20000)
     s.add(*assumptions)
     assert s.check() == sat, (name, "empty or unresolved assumptions", s.reason_unknown())
@@ -344,6 +344,80 @@ def near_contact():
           [eps > 0, delta > 0, delta < eps], And(D*D <= (1+eps)**2, D*D > 1, D+1 > 2))
 
 
+def snap_radius():
+    # Before snapping, d is center distance, k=abs(dr), L is the bridge
+    # length, and t is the absolute angular displacement from an exact root.
+    d, k, L, e, t = Reals('distance abs_dr length error displacement')
+    crossing = [e >= 0, k >= 0, d-k > e, L > 0, L*L == (d-k)*(d+k)]
+    P, D = Reals('projection signed_dr')
+    check('containment shortcut loses at most e on its common domain',
+          [e >= 0, k >= 0, -d <= P, P <= d, d-k <= e, Or(D == k, D == -k)],
+          If(D >= 0, P-D, D-P) <= e)
+    check('angular tolerance is smaller than half the shorter separation', crossing,
+          And(d > 0, e*d < L*L, 2*k*e < L*L))
+    # The short separation is 2*alpha, sin(alpha)=L/d <= alpha. This
+    # analytic inequality is a hypothesis, not a transcendental Z3 claim.
+    alpha, tol, gap, s, u = Reals('alpha tol gap first second')
+    check('neither cyclic root gap can collapse by shifting both crossings',
+          [L > 0, d > 0, e >= 0, e*d < L*L, L*tol == e, d*alpha >= L,
+           gap >= 2*alpha, u-s == gap, s >= 0], s+tol < u-tol)
+    S, U, w = Reals('snapped_start snapped_stop angle')
+    changed = And(s < w, w < u) != And(S < w, w < U)
+    check('a changed owner lies within tolerance of an exact root',
+          [tol >= 0, s+tol < u-tol, s-tol <= S, S <= s+tol, u-tol <= U, U <= u+tol, changed],
+          Or(And(s-tol <= w, w <= s+tol), And(u-tol <= w, w <= u+tol)))
+    # Rotation by signed t changes support at a root by
+    # dr*(cos(t)-1) +/- L*sin(t). Use |sin(t)|<=|t| and 1-cos(t)<=t^2/2.
+    c, sn, a, b = Reals('cosine sine signed_dr signed_length')
+    check('analytic bounds imply a two-sided support error bound',
+          [t >= 0, -t <= sn, sn <= t, c <= 1, 2*(1-c) <= t*t,
+           -k <= a, a <= k, -L <= b, b <= L],
+          And(2*(a*(c-1)+b*sn) <= 2*L*t + k*t*t, -2*(a*(c-1)+b*sn) <= 2*L*t + k*t*t))
+    budget = [e >= 0, k >= 0, L > 0, 2*k*e < L*L, t >= 0]
+    check('e/length yields strict loss below 5e/4 for e positive', budget + [L*t <= e],
+          If(e == 0, t == 0, 4*L*t+2*k*t*t < 5*e))
+    check('four fifths of the tolerance limits support loss to 0.96e', budget + [5*L*t <= 4*e],
+          50*L*t+25*k*t*t <= 48*e)
+    # Alternatively, the displacement chord is at most |t|, so loss <= d*|t|.
+    check('e/d is sufficient using the unit chord bound',
+          [e >= 0, d > 0, d*t <= e, s >= 0, s <= t], d*s <= e)
+
+
+def sharpness():
+    # For any 0<e<=1 use d=5, dr=3, L=4. Place the start root at
+    # 2*atan(e/8) < e/4 after lo=0, using atan(z)<z for positive z.
+    # Tangent half-angle identities give cos=(64-e^2)/D, sin=16*e/D.
+    e, h = Reals('error h')
+    D, c, s = 64+e*e, 64-e*e, 16*e
+    x, y = 3*c-4*s, 3*s+4*c
+    identity('scaled input reconstructs the proposed start root and distance',
+             (x*x+y*y, 25*D*D), (3*x+4*y, 25*c), (3*y-4*x, 25*s))
+    check('counterexample: shifting start to zero can cost strictly more than e',
+          [e > 0, e <= 1], And(5-3 > e, 3*D-x > e*D))
+    # Normalize e to 1 and take k=1/h, d=k+1+h. Let N=h*L^2. A shift
+    # of 2*atan(1/(2L)) < 1/L loses (4L^2+2k)/(4L^2+1).
+    N = (1+h)*(2+h+h*h)
+    loss, den = 4*N+2, 4*N+h
+    check('5/4 is approached arbitrarily closely by valid shifts', [h > 0, h <= 1],
+          And(den > 0, (5-4*h)*den < 4*loss, 4*loss < 5*den))
+
+
+def merge_budget():
+    # Pointwise inductive step at a fixed normal. Every returned contact
+    # belongs to one of the pieces on the same overlap. Leaves are exact.
+    A, B, p, q, z = Reals('true_A true_B piece_A piece_B returned')
+    E, F, delta = Reals('left_error right_error merge_loss')
+    best = If(p >= q, p, q)
+    check('merge adds one local loss to the larger child bound',
+          [A-p >= 0, A-p <= E, B-q >= 0, B-q <= F, Or(z == p, z == q), best-z <= delta],
+          And(If(A >= B, A, B) >= z, If(A >= B, A, B)-z <= If(E >= F, E, F)+delta))
+    # Pairwise reduction plus one possible unpaired carry: if the size fits
+    # 2*M inputs this round, the next size fits M (M an integer power of 2).
+    size, count, M = Ints('size next_size M')
+    check('balanced round halves a power-of-two size bound, including odd carry',
+          [size > 1, size <= 2*M, Or(size == 2*count, size+1 == 2*count)], count <= M, "QF_LIA")
+
+
 def verify():
     oriented_tangent()
     support_order()
@@ -358,6 +432,9 @@ def verify():
     clip_events()
     support_face()
     near_contact()
+    snap_radius()
+    sharpness()
+    merge_budget()
     return results
 
 
