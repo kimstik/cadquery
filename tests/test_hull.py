@@ -9,7 +9,9 @@ from cadquery.func import face
 
 
 def area(edges):
-    return cq.Face.makeFromWires(hull.find_hull(edges)).Area()
+    f = cq.Face.makeFromWires(hull.find_hull(edges))
+    assert f.isValid()
+    return f.Area()
 
 
 def test_hull():
@@ -90,11 +92,25 @@ def test_empty():
         hull.find_hull([])
 
 
-def test_arc_inside_hull():
-    outer = [cq.Edge.makeCircle(20.0, (0, 0, 0)), cq.Edge.makeCircle(20.0, (60, 0, 0))]
-    arc = cq.Edge.makeCircle(5.0, (30, 0, 0), angle1=0, angle2=180)
-
-    assert area(outer + [arc]) == pytest.approx(area(outer))
+@pytest.mark.parametrize(
+    "outer, arc",
+    [
+        (
+            [cq.Edge.makeCircle(20), cq.Edge.makeCircle(20, (60, 0, 0))],
+            cq.Edge.makeCircle(5, (30, 0, 0), angle1=0, angle2=180),
+        ),
+        # Scaling the circle by half about (4, -2) preserves both tangents.
+        (
+            [cq.Edge.makeCircle(2), cq.Edge.makeLine((-1, 4), (4, -2))],
+            cq.Edge.makeCircle(1, (2, -1, 0)),
+        ),
+    ],
+    ids=["interior", "shared tangents"],
+)
+def test_arc_inside_hull(outer, arc):
+    expected = area(outer)
+    for order in permutations(outer + [arc]):
+        assert area(order) == pytest.approx(expected)
 
 
 def test_single_circle():
@@ -141,8 +157,9 @@ def test_geometry_inside_circle(inner):
         cq.Edge.makeCircle(5.0, (2, 0, 0)),
         cq.Edge.makeCircle(40.0, (0, -40, 0), angle1=80, angle2=100),
         cq.Edge.makeCircle(5.0, (0, -15, 0)),
+        cq.Edge.makeCircle(5.0, (0, 15, 0)).rotate((0, 0, 0), (0, 0, 1), 180),
     ],
-    ids=["circle", "larger radius arc", "internal tangency"],
+    ids=["circle", "larger radius arc", "internal tangency", "rotated tangency"],
 )
 def test_circle_with_nested_only(inner):
     for edges in permutations([cq.Edge.makeCircle(20.0), inner]):
@@ -309,8 +326,32 @@ def test_three_point_arc_endpoints():
             ],
             1 + pi / 2,
         ),
+        (
+            [
+                cq.Edge.makeCircle(2, angle1=0, angle2=180),
+                cq.Edge.makeCircle(2, (0, 2, 0)),
+            ],
+            8 + 2 * pi,
+        ),
+        (
+            [
+                cq.Edge.makeCircle(2, angle1=0, angle2=180),
+                cq.Edge.makeCircle(1, (0, 1, 0)),
+            ],
+            2 * pi,
+        ),
     ],
-    ids=["half disc", "concave arc", "convex arc", "capsule", "overlap", "gaps"],
+    ids=[
+        "half disc",
+        "concave arc",
+        "convex arc",
+        "capsule",
+        "overlap",
+        "gaps",
+        "circle at apex",
+        "inscribed circle",
+    ],
 )
 def test_arc_as_entity(edges, expected):
-    assert area(edges) == pytest.approx(expected)
+    for order in permutations(edges):
+        assert area(order) == pytest.approx(expected)

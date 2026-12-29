@@ -1,7 +1,7 @@
 from typing import Dict, List, Tuple, Union, Iterable, Optional, Set
 from bisect import bisect_left, bisect_right
 from itertools import product
-from math import pi, sin, cos, atan2, sqrt, inf, degrees, radians, floor
+from math import pi, sin, cos, atan2, sqrt, inf, degrees, radians, floor, remainder
 from numpy import argmin
 from OCP.Precision import Precision
 
@@ -247,8 +247,13 @@ def select_lowest_arc(arcs: Arcs) -> Optional[Tuple[Point, Arc]]:
     if not arcs:
         return None
 
+    y, x = min((a.c.y - a.r, a.c.x) for a in arcs)
+
     # At internal tangency the larger circle is on the outside.
-    a = min(arcs, key=lambda a: (a.c.y - a.r, a.c.x, -a.r))
+    a = max(
+        (a for a in arcs if abs(a.c.x - x) <= EPS and a.c.y - a.r <= y + EPS),
+        key=lambda a: a.r,
+    )
 
     return Point(a.c.x, a.c.y - a.r), a
 
@@ -413,7 +418,8 @@ def finalize_hull(hull: Hull) -> Wire:
 
     rv = []
 
-    for el_p, el, el_n in zip(hull, hull[1:], hull[2:]):
+    # The first segment follows the closing arc.
+    for el_p, el, el_n in zip(hull, hull[1:], hull[2:] + [hull[1]]):
 
         if isinstance(el, Segment):
             if el.a is not el.b:
@@ -426,19 +432,10 @@ def finalize_hull(hull: Hull) -> Wire:
             a1 = degrees(atan2p(el_p.b.x - el.c.x, el_p.b.y - el.c.y))
             a2 = degrees(atan2p(el_n.a.x - el.c.x, el_n.a.y - el.c.y))
 
-            if abs(a2 - a1) > degrees(TOL):
+            if abs(remainder(a2 - a1, 360)) > degrees(TOL):
                 rv.append(
                     Edge.makeCircle(el.r, Vector(el.c.x, el.c.y), angle1=a1, angle2=a2)
                 )
-
-    el1 = hull[1]
-    if isinstance(el, Segment) and isinstance(el_n, Arc) and isinstance(el1, Segment):
-        a1 = degrees(atan2p(el.b.x - el_n.c.x, el.b.y - el_n.c.y))
-        a2 = degrees(atan2p(el1.a.x - el_n.c.x, el1.a.y - el_n.c.y))
-
-        rv.append(
-            Edge.makeCircle(el_n.r, Vector(el_n.c.x, el_n.c.y), angle1=a1, angle2=a2)
-        )
 
     return wire(*rv)
 
@@ -471,10 +468,10 @@ def find_hull(edges: Iterable[Edge]) -> Wire:
 
         for e in entities:
             angle, segment = get_angle(current_e, e)
-            # The closing tangent at the bottom completes a turn.
-            if e is start and angle < current_angle and angle <= TOL:
-                angle += 2 * pi
-            angles.append(angle if angle >= current_angle else inf)
+            if angle < current_angle - TOL:
+                # Only the closing tangent can wrap around to zero.
+                angle = 2 * pi if e is start and angle <= TOL else inf
+            angles.append(max(current_angle, angle))
             segments.append(segment)
 
         # nothing left to reach: closed if back at the start, stuck otherwise
